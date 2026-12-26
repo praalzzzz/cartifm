@@ -164,6 +164,29 @@ export default function SettingsPage() {
                     }}
                     placeholder="https://…"
                   />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="mt-2 text-[11px] text-muted"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      if (file.size > 2 * 1024 * 1024) {
+                        toast("Image must be under 2 MB.", "error");
+                        return;
+                      }
+                      const reader = new FileReader();
+                      reader.onload = async () => {
+                        const dataUrl = String(reader.result ?? "");
+                        const done = await apiSafe("/api/auth/profile", { method: "PATCH", json: { avatar: dataUrl } });
+                        if (done) {
+                          toast("Profile picture updated.", "success");
+                          void refresh();
+                        } else toast("Could not update the picture.", "error");
+                      };
+                      reader.readAsDataURL(file);
+                    }}
+                  />
                 </label>
                 <div className="sm:col-span-2">
                   <button className="btn btn-primary btn-sm" onClick={() => void saveProfile()}>

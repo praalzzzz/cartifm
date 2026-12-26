@@ -2,10 +2,56 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>CARTIFM</title>
+    <style>
+      :root { color-scheme: dark; }
+      body {
+        margin: 0; min-height: 100vh; display: grid; place-items: center;
+        background: #0b0b0d; color: #ecebe6; font-family: -apple-system, system-ui, sans-serif;
+        padding: 24px;
+      }
+      .card { width: 100%; max-width: 420px; }
+      h1 { font-size: 28px; margin: 0 0 8px; letter-spacing: 0.02em; }
+      p { color: #a8a6a0; font-size: 14px; line-height: 1.5; margin: 0 0 16px; }
+      input { width: 100%; box-sizing: border-box; padding: 12px 14px; border-radius: 10px;
+        border: 1px solid #2a2a2e; background: #15151a; color: #ecebe6; font-size: 14px; }
+      button { margin-top: 12px; width: 100%; padding: 12px 14px; border-radius: 10px; border: 0;
+        background: #e8452c; color: #fff; font-weight: 600; font-size: 14px; cursor: pointer; }
+      button:active { opacity: 0.85; }
+      .hint { font-size: 12px; color: #6b6963; margin-top: 12px; }
+      .status { font-size: 12px; color: #7f9a86; margin-top: 8px; min-height: 16px; }
+    </style>
   </head>
   <body>
-    <p>Loading CARTIFM…</p>
+    <div class="card">
+      <h1>CARTIFM</h1>
+      <p>Enter the address of your CARTIFM server to load the app.</p>
+      <input id="url" type="url" placeholder="https://your-cartifm-server.example" autocomplete="off" />
+      <button id="go">Connect</button>
+      <div class="status" id="status"></div>
+      <p class="hint">The address is saved on this device. You can change it later by clearing the app data.</p>
+    </div>
+    <script>
+      (function () {
+        var KEY = "cartifm_backend_url";
+        var input = document.getElementById("url");
+        var status = document.getElementById("status");
+        var saved = localStorage.getItem(KEY);
+        if (saved) {
+          status.textContent = "Connecting to " + saved + "…";
+          window.location.replace(saved);
+          return;
+        }
+        document.getElementById("go").addEventListener("click", function () {
+          var val = input.value.trim();
+          if (!val) { status.textContent = "Please enter a URL."; return; }
+          if (!/^https?:\\/\\//.test(val)) val = "https://" + val;
+          localStorage.setItem(KEY, val);
+          status.textContent = "Connecting…";
+          window.location.replace(val);
+        });
+      })();
+    </script>
   </body>
 </html>

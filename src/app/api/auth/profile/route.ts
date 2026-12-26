@@ -20,7 +20,7 @@ export async function PATCH(request: Request) {
       if (typeof privacyInput[key] === "boolean") privacy[key] = privacyInput[key] as boolean;
     }
     const avatar = str(data.avatar, 300);
-    if (avatar && !/^(https?:\/\/|\/media\/|\/api\/artwork\/)/.test(avatar)) return fail(400, "Avatar must be an uploaded file or an https URL.");
+    if (avatar && !/^(https?:\/\/|\/media\/|\/api\/artwork\/|data:image\/)/.test(avatar)) return fail(400, "Avatar must be an uploaded file or an https URL.");
 
     run("UPDATE users SET display_name = ?, bio = ?, privacy = ?, avatar_path = COALESCE(?, avatar_path), is_public = ? WHERE id = ?", [
       displayName || user.username,

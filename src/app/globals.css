@@ -432,6 +432,20 @@ input[type="checkbox"] {
   animation: fade 260ms ease both;
 }
 
+@keyframes pageIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.page-in {
+  animation: pageIn 320ms var(--ease-out-quint) both;
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);

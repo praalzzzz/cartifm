@@ -188,7 +188,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
           </header>
 
-          <main className="pb-[150px] md:pb-[110px]">{children}</main>
+          <main className="pb-[150px] md:pb-[110px]">
+        <div key={pathname} className="page-in">
+          {children}
+        </div>
+      </main>
         </div>
       </div>
 
