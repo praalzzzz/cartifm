@@ -1,0 +1,10 @@
+node_modules
+.next
+release
+.git
+electron
+ios
+data/cartifm.db-wal
+data/cartifm.db-shm
+*.log
+tmp

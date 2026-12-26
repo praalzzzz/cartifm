@@ -25,6 +25,7 @@ import {
   IconChevronRight,
   IconMenu,
   IconPlus,
+  IconDownload,
 } from "@/components/ui/icons";
 import { RoleBadge } from "@/components/ui/primitives";
 
@@ -39,6 +40,7 @@ const NAV = [
   { href: "/jam", label: "Jam", icon: IconUsers },
   { href: "/studio", label: "Mix Studio", icon: IconWave },
   { href: "/announcements", label: "Announcements", icon: IconBell },
+  { href: "/download", label: "Download", icon: IconDownload },
   { href: "/stats", label: "Statistics", icon: IconChart },
   { href: "/settings", label: "Settings", icon: IconSettings },
 ];

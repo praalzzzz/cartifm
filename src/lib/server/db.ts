@@ -24,8 +24,12 @@ declare global {
 
 function migrate(db: DatabaseSync) {
   if (globalThis.__cartiMigrated) return;
+  try {
+    db.exec(`PRAGMA journal_mode = WAL;`);
+  } catch {
+    /* read-only filesystem (e.g. Vercel) */
+  }
   db.exec(`
-    PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
     PRAGMA busy_timeout = 5000;
 
@@ -390,8 +394,8 @@ function migrate(db: DatabaseSync) {
 
 export function getDb(): DatabaseSync {
   if (!globalThis.__cartiDb) {
-    fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-    const db = new DatabaseSync(DB_PATH);
+    try { fs.mkdirSync(path.dirname(DB_PATH), { recursive: true }); } catch { /* read-only */ }
+    const db = process.env.VERCEL ? new DatabaseSync(DB_PATH, { readOnly: true }) : new DatabaseSync(DB_PATH);
     globalThis.__cartiDb = db;
     migrate(db);
   }

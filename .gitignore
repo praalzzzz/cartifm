@@ -8,3 +8,5 @@ Thumbs.db
 .env
 .env.local
 ios/App/CapApp-SPM/symlinks/
+
+.vercel
