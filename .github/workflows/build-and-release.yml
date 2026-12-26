@@ -1,0 +1,78 @@
+name: Build and Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: node scripts/prepare-desktop.mjs
+      - run: npx electron-builder --win --config.win.signAndEditExecutable=false --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cartifm-windows
+          path: |
+            release/*.exe
+            release/*.blockmap
+
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Sync Capacitor
+        env:
+          CAPACITOR_SERVER_URL: ${{ secrets.CAPACITOR_SERVER_URL }}
+        run: npx cap sync ios
+      - name: Build unsigned .ipa
+        run: |
+          set -e
+          xcodebuild -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath "$PWD/build/App.xcarchive" \
+            archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+          mkdir -p Payload
+          cp -R build/App.xcarchive/Products/Applications/App.app Payload/
+          zip -r cartifm.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cartifm-ios
+          path: cartifm.ipa
+
+  release:
+    needs: [build-windows, build-ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cartifm-windows
+          path: windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: cartifm-ios
+          path: ios
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          TAG="v1.0.${{ github.run_number }}"
+          gh release create "$TAG" windows/* ios/* \
+            --title "CARTIFM $TAG" \
+            --notes "Windows .exe (installer + portable) and unsigned iOS .ipa built by GitHub Actions (run ${{ github.run_number }})."
