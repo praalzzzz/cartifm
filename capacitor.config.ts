@@ -1,0 +1,13 @@
+import type { CapacitorConfig } from "@capacitor/cli";
+
+const serverUrl = process.env.CAPACITOR_SERVER_URL;
+
+const config: CapacitorConfig = {
+  appId: "com.cartifm.ios",
+  appName: "CARTIFM",
+  webDir: "www",
+  server: serverUrl ? { url: serverUrl, cleartext: false } : undefined,
+  ios: { contentInset: "automatic" },
+};
+
+export default config;

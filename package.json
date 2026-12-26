@@ -1,0 +1,79 @@
+{
+  "name": "cartifm",
+  "version": "1.0.0",
+  "private": true,
+  "main": "electron/main.cjs",
+  "description": "CARTIFM — a music platform for Playboi Carti's discography, eras and unreleased archive.",
+  "scripts": {
+    "dev": "node server.mjs",
+    "build": "next build",
+    "start": "cross-env NODE_ENV=production node server.mjs",
+    "typecheck": "tsc --noEmit",
+    "import": "tsx scripts/import-trackers.ts",
+    "test": "tsx --test --test-concurrency=1 tests/*.test.ts",
+    "seed": "tsx scripts/seed.ts",
+    "covers": "tsx scripts/fetch-covers.ts",
+    "covers:web": "tsx scripts/fetch-covers-web.ts",
+    "canonical": "tsx scripts/refresh-canonical.ts",
+    "desktop": "npm run build && node scripts/prepare-desktop.mjs && electron .",
+    "dist:win": "npm run build && node scripts/prepare-desktop.mjs && electron-builder --win"
+  },
+  "build": {
+    "appId": "com.cartifm.desktop",
+    "productName": "CARTIFM",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "electron/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": ".next/standalone",
+        "to": "server"
+      },
+      {
+        "from": "data/cartifm.db",
+        "to": "seed/cartifm.db"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  },
+  "dependencies": {
+    "next": "15.5.4",
+    "react": "19.1.1",
+    "react-dom": "19.1.1",
+    "ws": "8.18.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/ios": "^9.2.1",
+    "@tailwindcss/postcss": "4.1.12",
+    "@types/node": "24.3.0",
+    "@types/react": "19.1.10",
+    "@types/react-dom": "19.1.7",
+    "@types/ws": "8.18.1",
+    "cross-env": "10.0.0",
+    "electron": "^38.8.6",
+    "electron-builder": "^25.1.8",
+    "postcss": "8.5.6",
+    "tailwindcss": "4.1.12",
+    "tsx": "^4.23.16",
+    "typescript": "5.9.2"
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
+  "type": "module"
+}
