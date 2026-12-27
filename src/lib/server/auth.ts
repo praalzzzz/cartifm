@@ -43,10 +43,36 @@ export function randomToken(bytes = 32): string {
   return crypto.randomBytes(bytes).toString("base64url");
 }
 
-export async function createSession(userId: number, userAgent?: string): Promise<string> {
-  const id = randomToken(32);
-  const expires = new Date(Date.now() + SESSION_DAYS * 86400_000).toISOString();
-  run("INSERT INTO sessions (id, user_id, expires_at, user_agent) VALUES (?, ?, ?, ?)", [id, userId, expires, userAgent ?? null]);
+/*
+ * Sessions are signed cookies, not database rows. This keeps sign-in working on
+ * hosts where the SQLite file is read-only (Vercel) and across cold starts.
+ * Old database-backed tokens are still accepted for existing browsers.
+ */
+function sessionSecret(): string {
+  return process.env.SESSION_SECRET ?? "cartifm-session-v1-2026";
+}
+
+function sign(payload: string): string {
+  return crypto.createHmac("sha256", sessionSecret()).update(payload).digest("base64url");
+}
+
+function readToken(token: string): { userId: number; expires: number } | null {
+  const parts = token.split(".");
+  if (parts.length !== 4 || parts[0] !== "v1") return null;
+  const [, rawId, rawExp, signature] = parts;
+  const payload = `v1.${rawId}.${rawExp}`;
+  const expected = Buffer.from(sign(payload));
+  const given = Buffer.from(signature);
+  if (expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) return null;
+  const userId = Number(rawId);
+  const expires = Number(rawExp);
+  if (!Number.isFinite(userId) || !Number.isFinite(expires) || expires < Date.now()) return null;
+  return { userId, expires };
+}
+
+export async function createSession(userId: number, _userAgent?: string): Promise<string> {
+  const expires = Date.now() + SESSION_DAYS * 86400_000;
+  const id = `v1.${userId}.${expires}.${sign(`v1.${userId}.${expires}`)}`;
   const jar = await cookies();
   jar.set(SESSION_COOKIE, id, {
     httpOnly: true,
@@ -61,33 +87,53 @@ export async function createSession(userId: number, userAgent?: string): Promise
 export async function destroySession() {
   const jar = await cookies();
   const id = jar.get(SESSION_COOKIE)?.value;
-  if (id) run("DELETE FROM sessions WHERE id = ?", [id]);
+  if (id && !id.startsWith("v1.")) {
+    try {
+      run("DELETE FROM sessions WHERE id = ?", [id]);
+    } catch {
+      /* read-only database */
+    }
+  }
   jar.delete(SESSION_COOKIE);
+}
+
+const USER_COLUMNS = `u.id, u.username, u.email, u.display_name, u.avatar_path, u.bio, u.role,
+  u.permissions_extra, u.privacy, u.created_at, u.banned`;
+
+function toSessionUser(row: SessionUser & { banned: number }): SessionUser | null {
+  const { banned, ...user } = row;
+  if (Number(banned) === 1) return null;
+  return {
+    ...user,
+    role: user.role as Role,
+    permissions_extra: safeArray(user.permissions_extra),
+    privacy: safeObject(user.privacy),
+  };
 }
 
 export async function getSessionUser(): Promise<SessionUser | null> {
   const jar = await cookies();
   const id = jar.get(SESSION_COOKIE)?.value;
   if (!id) return null;
+
+  if (id.startsWith("v1.")) {
+    const claim = readToken(id);
+    if (!claim) return null;
+    const row = get<SessionUser & { banned: number }>(
+      `SELECT ${USER_COLUMNS} FROM users u WHERE u.id = ?`,
+      [claim.userId],
+    );
+    return row ? toSessionUser(row) : null;
+  }
+
+  // Legacy token: a row in the sessions table.
   const row = get<SessionUser & { expires_at: string; banned: number }>(
-    `SELECT u.id, u.username, u.email, u.display_name, u.avatar_path, u.bio, u.role,
-            u.permissions_extra, u.privacy, u.created_at, s.expires_at, u.banned
-       FROM sessions s JOIN users u ON u.id = s.user_id
-      WHERE s.id = ?`,
+    `SELECT ${USER_COLUMNS}, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`,
     [id],
   );
   if (!row) return null;
-  if (new Date(row.expires_at).getTime() < Date.now()) {
-    run("DELETE FROM sessions WHERE id = ?", [id]);
-    return null;
-  }
-  if (Number(row.banned) === 1) return null;
-  return {
-    ...row,
-    role: row.role as Role,
-    permissions_extra: safeArray(row.permissions_extra),
-    privacy: safeObject(row.privacy),
-  };
+  if (new Date(row.expires_at).getTime() < Date.now()) return null;
+  return toSessionUser(row);
 }
 
 function safeArray(value: unknown): string[] {

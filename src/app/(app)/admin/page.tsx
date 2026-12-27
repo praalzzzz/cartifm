@@ -184,6 +184,22 @@ function Catalog() {
     reload();
   };
 
+  const bulkDelete = async () => {
+    if (!selected.length) {
+      toast("Select songs first.", "info");
+      return;
+    }
+    if (!window.confirm(`Delete ${selected.length} song${selected.length === 1 ? "" : "s"} for good? Their sources, likes and playlists entries go too.`)) return;
+    const res = await apiSafe<{ deleted: number }>("/api/admin/catalog", { method: "POST", json: { action: "delete-many", ids: selected } });
+    if (!res) {
+      toast("Could not delete the selected songs. The server may be read-only.", "error");
+      return;
+    }
+    toast(`Deleted ${res.deleted} songs.`, "success");
+    setSelected([]);
+    reload();
+  };
+
   const verify = async () => {
     const res = await apiSafe<{ checked: number; verified: number; failed: number }>("/api/admin/catalog", { method: "POST", json: { action: "verify-links" } });
     if (res) toast(`Checked ${res.checked} links: ${res.verified} ok, ${res.failed} failed.`, res.failed ? "info" : "success");
@@ -218,6 +234,9 @@ function Catalog() {
             </button>
             <button className="btn btn-sm" onClick={() => void bulk({ archived: 1 })}>
               Archive
+            </button>
+            <button className="btn btn-sm border-accent/40 text-accent-soft hover:border-accent hover:bg-accent/10" onClick={() => void bulkDelete()}>
+              <IconTrash size={12} /> Delete
             </button>
             <button className="btn btn-sm" onClick={() => setSelected([])}>
               Clear
@@ -277,9 +296,27 @@ function Catalog() {
                   <td className="p-2 text-faint num">{formatDuration(track.durationSec)}</td>
                   <td className="p-2 text-faint">{track.selectedSource ?? "—"}</td>
                   <td className="p-2">
-                    <button className="text-faint hover:text-bone" onClick={() => setEditing(track)} aria-label="Edit">
-                      <IconEdit size={13} />
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button className="text-faint hover:text-bone" onClick={() => setEditing(track)} aria-label="Edit">
+                        <IconEdit size={13} />
+                      </button>
+                      <button
+                        className="text-faint hover:text-accent-soft"
+                        aria-label={`Delete ${track.title}`}
+                        onClick={async () => {
+                          if (!window.confirm(`Delete "${track.title}" for good?`)) return;
+                          const res = await apiSafe("/api/admin/catalog", { method: "POST", json: { action: "delete", id: track.id } });
+                          if (!res) {
+                            toast("Could not delete this song.", "error");
+                            return;
+                          }
+                          toast("Song deleted.", "success");
+                          reload();
+                        }}
+                      >
+                        <IconTrash size={13} />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))

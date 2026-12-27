@@ -5,6 +5,11 @@ const config: NextConfig = {
   // Needed so the desktop build can ship a self-contained server.
   output: "standalone",
   poweredByHeader: false,
+  // Ship the SQLite file inside the serverless bundle on Vercel.
+  // Without this, every API route fails with "unable to open database file".
+  outputFileTracingIncludes: {
+    "/api/**/*": ["./data/cartifm.db"],
+  },
   serverExternalPackages: ["ws"],
   images: {
     remotePatterns: [

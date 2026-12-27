@@ -11,10 +11,11 @@ import { IconPlay, IconShuffle, IconSpark } from "@/components/ui/icons";
 import { RoleBadge } from "@/components/ui/primitives";
 
 export default function HomePage() {
-  const { data, loading } = useFetch<HomeData>("/api/home");
+  const { data, loading, error, reload } = useFetch<HomeData>("/api/home");
   const player = usePlayer();
   const { me } = useAuth();
 
+  if (error && !data) return <HomeError onRetry={reload} />;
   if (loading || !data) return <HomeSkeleton />;
 
   const featured = data.favoriteEras[0];
@@ -94,7 +95,7 @@ export default function HomePage() {
 
       <div className="space-y-9 px-4 py-7 md:px-8">
         {/* quick access tiles, like the top of Spotify */}
-        <section className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        <section className="stagger grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
           {data.favoriteEras.slice(0, 6).map((era) => (
             <Link
               key={era.id}
@@ -140,7 +141,7 @@ export default function HomePage() {
         {data.recentlyPlayed.length ? (
           <section>
             <SectionHeader title="Recently played" href="/library" />
-            <div className="rail">
+            <div className="rail stagger">
               {data.recentlyPlayed.map((track) => (
                 <CompactTrackCard key={track.id} track={track} />
               ))}
@@ -154,7 +155,7 @@ export default function HomePage() {
             subtitle={me ? "Based on what you finish" : "Most complete eras in the vault"}
             href="/eras"
           />
-          <div className="rail">
+          <div className="rail stagger">
             {data.favoriteEras.map((era) => (
               <EraCard key={era.id} era={era} />
             ))}
@@ -305,6 +306,21 @@ export default function HomePage() {
           </p>
         </footer>
       </div>
+    </div>
+  );
+}
+
+function HomeError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="mx-auto flex max-w-[520px] flex-col items-start px-4 py-16 md:px-8">
+      <p className="eyebrow">Archive offline</p>
+      <h1 className="display mt-2 text-[34px] leading-none text-bone">The vault did not load</h1>
+      <p className="mt-3 text-[12.5px] leading-relaxed text-muted">
+        The server could not read the catalogue. This is a server problem, not your account. Try again, or check the server log.
+      </p>
+      <button className="btn btn-primary mt-5" onClick={onRetry}>
+        Try again
+      </button>
     </div>
   );
 }

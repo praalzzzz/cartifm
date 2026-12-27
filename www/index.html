@@ -26,31 +26,23 @@
   <body>
     <div class="card">
       <h1>CARTIFM</h1>
-      <p>Enter the address of your CARTIFM server to load the app.</p>
-      <input id="url" type="url" placeholder="https://your-cartifm-server.example" autocomplete="off" />
-      <button id="go">Connect</button>
+      <p>Connect to the CARTIFM server. It is already set to the official site.</p>
+      <input id="url" type="url" placeholder="https://cartifm.vercel.app" autocomplete="off" />
+      <button id="go">Open CARTIFM</button>
       <div class="status" id="status"></div>
       <p class="hint">The address is saved on this device. You can change it later by clearing the app data.</p>
     </div>
     <script>
       (function () {
+        var DEFAULT_URL = "https://cartifm.vercel.app";
         var KEY = "cartifm_backend_url";
         var input = document.getElementById("url");
         var status = document.getElementById("status");
-        var saved = localStorage.getItem(KEY);
-        if (saved) {
-          status.textContent = "Connecting to " + saved + "…";
-          window.location.replace(saved);
-          return;
-        }
-        document.getElementById("go").addEventListener("click", function () {
-          var val = input.value.trim();
-          if (!val) { status.textContent = "Please enter a URL."; return; }
-          if (!/^https?:\\/\\//.test(val)) val = "https://" + val;
-          localStorage.setItem(KEY, val);
-          status.textContent = "Connecting…";
-          window.location.replace(val);
-        });
+        var saved = localStorage.getItem(KEY) || DEFAULT_URL;
+        input.value = saved;
+        status.textContent = "Connecting to " + saved + "…";
+        localStorage.setItem(KEY, saved);
+        window.location.replace(saved);
       })();
     </script>
   </body>

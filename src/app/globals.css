@@ -435,15 +435,68 @@ input[type="checkbox"] {
 @keyframes pageIn {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(8px);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: blur(0);
+  }
+}
+.page-in {
+  animation: pageIn 380ms var(--ease-out-quint) both;
+}
+
+/* Staggered entrance: children arrive in a short wave, not all at once. */
+@keyframes staggerIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.995);
   }
   to {
     opacity: 1;
     transform: none;
   }
 }
-.page-in {
-  animation: pageIn 320ms var(--ease-out-quint) both;
+.stagger > * {
+  animation: staggerIn 460ms var(--ease-out-quint) both;
+}
+.stagger > *:nth-child(1) { animation-delay: 10ms; }
+.stagger > *:nth-child(2) { animation-delay: 40ms; }
+.stagger > *:nth-child(3) { animation-delay: 70ms; }
+.stagger > *:nth-child(4) { animation-delay: 100ms; }
+.stagger > *:nth-child(5) { animation-delay: 130ms; }
+.stagger > *:nth-child(6) { animation-delay: 160ms; }
+.stagger > *:nth-child(7) { animation-delay: 190ms; }
+.stagger > *:nth-child(8) { animation-delay: 220ms; }
+.stagger > *:nth-child(n + 9) { animation-delay: 250ms; }
+
+/* Dialogs and drawers open from the surface they belong to. */
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.pop {
+  animation: popIn 240ms var(--ease-out-quint) both;
+}
+
+@keyframes drawerIn {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+.drawer-in {
+  animation: drawerIn 280ms var(--ease-out-quint) both;
 }
 
 @keyframes spin {
@@ -491,13 +544,27 @@ input[type="checkbox"] {
   border-radius: var(--radius-md);
   border: 1px solid transparent;
   background: var(--color-surface);
-  transition: background 180ms var(--ease-out-quint), transform 180ms var(--ease-out-quint);
+  transition: background 180ms var(--ease-out-quint), transform 200ms var(--ease-out-quint),
+    border-color 180ms;
 }
 .tile:hover {
   background: var(--color-surface-2);
+  transform: translateY(-2px);
+  border-color: var(--line);
+}
+.tile:active {
+  transform: translateY(0) scale(0.995);
 }
 .tile-lift:hover {
   transform: translateY(-3px);
+}
+.tile .cover-art,
+.group .cover-art {
+  transition: transform 320ms var(--ease-out-quint);
+}
+.tile:hover .cover-art,
+.group:hover .cover-art {
+  transform: scale(1.03);
 }
 .cover-art::after {
   content: "";
@@ -525,6 +592,26 @@ input[type="checkbox"] {
   to {
     transform: translate3d(2%, 2%, 0) scale(1.12);
   }
+}
+
+/* Thin, quiet scrollbars that match the surfaces. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border: 3px solid transparent;
+  background-clip: content-box;
+  border-radius: 99px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
+  background-clip: content-box;
 }
 
 @media (prefers-reduced-motion: reduce) {

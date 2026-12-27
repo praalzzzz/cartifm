@@ -392,10 +392,44 @@ function migrate(db: DatabaseSync) {
   globalThis.__cartiMigrated = true;
 }
 
+/**
+ * Vercel functions get a read-only filesystem except for /tmp. Copy the bundled
+ * database into /tmp once per instance so every route can open it read-write.
+ */
+function vercelDbPath(): string {
+  const target = path.join("/tmp", "cartifm.db");
+  try {
+    if (fs.existsSync(target)) return target;
+  } catch {
+    return target;
+  }
+  const candidates = [
+    path.join(process.cwd(), "data", "cartifm.db"),
+    path.join(process.cwd(), "..", "data", "cartifm.db"),
+    path.join(process.cwd(), ".next", "standalone", "data", "cartifm.db"),
+  ];
+  const source = candidates.find((candidate) => {
+    try {
+      return fs.existsSync(candidate);
+    } catch {
+      return false;
+    }
+  });
+  if (!source) throw new Error("Bundled database was not found in the deployment.");
+  fs.copyFileSync(source, target);
+  return target;
+}
+
 export function getDb(): DatabaseSync {
   if (!globalThis.__cartiDb) {
+    if (process.env.VERCEL) {
+      const db = new DatabaseSync(vercelDbPath());
+      globalThis.__cartiDb = db;
+      migrate(db);
+      return db;
+    }
     try { fs.mkdirSync(path.dirname(DB_PATH), { recursive: true }); } catch { /* read-only */ }
-    const db = process.env.VERCEL ? new DatabaseSync(DB_PATH, { readOnly: true }) : new DatabaseSync(DB_PATH);
+    const db = new DatabaseSync(DB_PATH);
     globalThis.__cartiDb = db;
     migrate(db);
   }

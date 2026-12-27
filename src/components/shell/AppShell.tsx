@@ -81,7 +81,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="min-h-dvh bg-ink">
       {/* desktop sidebar */}
       <aside
-        className="fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-white/8 bg-coal/80 backdrop-blur-xl md:flex"
+        className="fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-white/8 bg-coal/80 backdrop-blur-xl transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] md:flex"
         style={{ width: collapsed ? "var(--sidebar-collapsed)" : "var(--sidebar)" }}
       >
         <div className="flex h-[68px] items-center justify-between px-4">
@@ -104,14 +104,17 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`group flex h-9 items-center gap-3 rounded-[4px] px-2.5 text-[12.5px] transition-colors ${
-                  active ? "bg-white/[0.07] text-bone" : "text-muted hover:bg-white/[0.04] hover:text-bone"
+                className={`group relative flex h-9 items-center gap-3 rounded-[4px] px-2.5 text-[12.5px] transition-all duration-150 ${
+                  active
+                    ? "bg-white/[0.07] font-medium text-bone"
+                    : "text-muted hover:translate-x-0.5 hover:bg-white/[0.04] hover:text-bone"
                 }`}
                 title={item.label}
+                aria-current={active ? "page" : undefined}
               >
+                {active ? <span className="absolute inset-y-2 left-0 w-[2px] rounded-full bg-accent" /> : null}
                 <Icon size={16} className={active ? "text-accent" : ""} />
                 {!collapsed ? <span className="truncate">{item.label}</span> : null}
-                {active && !collapsed ? <span className="ml-auto h-1 w-1 rounded-full bg-accent" /> : null}
               </Link>
             );
           })}
@@ -129,7 +132,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="border-t border-white/8 p-2">
-          <button onClick={toggleSidebar} className="flex h-8 w-full items-center gap-3 rounded-[4px] px-2.5 text-[11px] uppercase tracking-[0.14em] text-faint hover:text-bone">
+          <button
+            onClick={toggleSidebar}
+            aria-expanded={!collapsed}
+            className="flex h-8 w-full items-center gap-3 rounded-[4px] px-2.5 text-[11px] uppercase tracking-[0.14em] text-faint transition-colors hover:bg-white/[0.04] hover:text-bone"
+          >
             {collapsed ? <IconExpand size={14} /> : <IconCollapse size={14} />}
             {!collapsed ? <span>Collapse</span> : null}
           </button>
@@ -140,7 +147,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {mobileMenu ? (
         <div className="fixed inset-0 z-[70] md:hidden">
           <div className="absolute inset-0 bg-black/60" onClick={() => setMobileMenu(false)} />
-          <div className="fade absolute inset-y-0 right-0 w-[280px] border-l border-white/10 bg-coal p-4">
+          <div className="drawer-in absolute inset-y-0 right-0 w-[280px] border-l border-white/10 bg-coal p-4 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
               <span className="eyebrow">Menu</span>
               <button className="btn btn-ghost btn-sm btn-icon" onClick={() => setMobileMenu(false)} aria-label="Close menu">
@@ -266,7 +273,7 @@ function AccountChip({ compact }: { compact?: boolean }) {
       {open ? (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="fade absolute right-0 z-50 mt-2 w-52 rounded-[5px] border border-white/10 bg-surface p-1.5 shadow-2xl">
+          <div className="pop absolute right-0 z-50 mt-2 w-52 rounded-[5px] border border-white/10 bg-surface p-1.5 shadow-2xl">
             <Link href={`/u/${me.username}`} className="block rounded px-2.5 py-2 text-[12.5px] text-muted hover:bg-white/5 hover:text-bone">
               Profile
             </Link>

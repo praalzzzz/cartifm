@@ -146,6 +146,25 @@ export async function POST(request: Request) {
       return ok({ ok: true });
     }
 
+    if (action === "delete-many") {
+      const ids = Array.isArray(data.ids) ? data.ids.map(Number).filter(Number.isFinite) : [];
+      if (!ids.length) return fail(400, "No song ids given.");
+      const groups = new Set<string>();
+      let deleted = 0;
+      tx(() => {
+        for (const id of ids) {
+          const song = get<{ group_key: string }>("SELECT group_key FROM songs WHERE id = ?", [id]);
+          if (!song) continue;
+          groups.add(song.group_key);
+          run("DELETE FROM songs WHERE id = ?", [id]);
+          deleted += 1;
+        }
+      });
+      recomputeCanonical([...groups]);
+      audit(user.id, "catalog.delete", `songs:${deleted}`, ids.join(",").slice(0, 300));
+      return ok({ ok: true, deleted });
+    }
+
     if (action === "unlock") {
       const id = Number(data.id);
       run("UPDATE songs SET manual_overrides = '{}' WHERE id = ?", [id]);
