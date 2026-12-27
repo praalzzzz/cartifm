@@ -1073,7 +1073,7 @@ function Users() {
 function Lyrics() {
   const { toast } = useToast();
   const { data, loading, reload } = useFetch<{
-    submissions: { id: number; song_id: number; title: string; username: string; lines: { t: number | null; text: string }[]; status: string }[];
+    submissions: { id: number; song_id: number; title: string; username: string; lines: { t: number | null; text: string }[]; status: string; source?: string | null }[];
     songs: { id: number; title: string; era: string; synced: number; status: string; updated_at: string }[];
   }>("/api/admin/system?section=lyrics");
   const [songId, setSongId] = useState("");
@@ -1149,6 +1149,10 @@ function Lyrics() {
                 <p className="text-[11.5px] text-bone">
                   #{submission.song_id} {submission.title} · {submission.username ?? "guest"}
                 </p>
+                <div className="mt-1 flex flex-wrap gap-1">
+                  <Tag tone={submission.lines.some((line) => line.t != null) ? "moss" : "gold"}>{submission.lines.some((line) => line.t != null) ? "synced" : "plain"}</Tag>
+                  <Tag>{submission.source || "Community"}</Tag>
+                </div>
                 <p className="mt-1 line-clamp-3 whitespace-pre-line text-[10.5px] text-muted">
                   {submission.lines.map((line) => line.text).join("\n")}
                 </p>

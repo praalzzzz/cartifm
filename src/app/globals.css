@@ -614,6 +614,129 @@ input[type="checkbox"] {
   background-clip: content-box;
 }
 
+/* ----------------------------------------------------------------------- */
+/* Motion polish                                                           */
+/* ----------------------------------------------------------------------- */
+
+.btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+.btn:active:not(:disabled) {
+  transform: translateY(0) scale(0.985);
+}
+
+.progress-fill,
+.play-fab {
+  will-change: transform, width;
+}
+
+/* Equalizer bars used by the DJ, mix studio and now-playing states. */
+.eq-bar {
+  display: inline-block;
+  height: 100%;
+  min-height: 4px;
+  transform-origin: bottom;
+  animation: eqBar 0.9s ease-in-out infinite;
+}
+@keyframes eqBar {
+  0%,
+  100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+/* DJ avatar orb */
+.dj-orb {
+  position: relative;
+  background: radial-gradient(circle at 32% 28%, #ff8a6b 0%, #e8452c 38%, #3a0f08 78%);
+  box-shadow: 0 30px 70px -30px rgba(232, 69, 44, 0.9), inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  isolation: isolate;
+}
+.dj-orb::before {
+  content: "";
+  position: absolute;
+  inset: -14px;
+  border-radius: 999px;
+  background: conic-gradient(from 0deg, transparent 0deg, rgba(232, 69, 44, 0.55) 90deg, transparent 200deg, rgba(200, 162, 90, 0.4) 300deg, transparent 360deg);
+  filter: blur(14px);
+  opacity: 0.65;
+  z-index: -1;
+  animation: orbSpin 8s linear infinite;
+}
+.dj-orb-ring {
+  position: absolute;
+  inset: -7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  animation: orbPulse 2.8s ease-in-out infinite;
+}
+@keyframes orbSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes orbPulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.045);
+    opacity: 0.25;
+  }
+}
+
+/* Lyrics: synced lines glide and brighten as the song reaches them. */
+.lyric-line {
+  transition: color 320ms var(--ease-out-quint), opacity 320ms var(--ease-out-quint), transform 380ms var(--ease-out-quint);
+  transform-origin: left center;
+}\n.lyric-line-active {
+  transform: translateX(4px) scale(1.02);
+  text-shadow: 0 0 26px rgb(var(--ambient) / 0.28);
+}
+.lyric-word {
+  display: inline-block;
+  transition: color 200ms ease, transform 240ms var(--ease-out-quint), opacity 200ms ease;
+}
+.lyric-word-active {
+  color: var(--color-accent-soft);
+  transform: translateY(-1px) scale(1.04);
+}
+.lyric-word-sung {
+  color: var(--color-bone);
+}
+.lyrics-scroll {
+  mask-image: linear-gradient(to bottom, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
+  scrollbar-width: none;
+}
+.lyrics-scroll::-webkit-scrollbar {
+  display: none;
+}
+.lyrics-fullscreen {
+  background: radial-gradient(90% 70% at 50% 0%, rgb(var(--ambient) / 0.38), transparent 60%),
+    radial-gradient(70% 60% at 80% 100%, rgb(var(--ambient) / 0.16), transparent 70%), #08080a;
+  animation: fade 260ms ease both;
+}
+
+/* Dialog backdrop + modal feel */
+[role="dialog"] > .absolute.inset-0 {
+  animation: fade 180ms ease both;
+}
+
+/* Rows get a subtle slide on hover */
+.row-hover {
+  transition: background 140ms ease;
+}
+
+/* Smooth section reveal on page load */
+.stagger > * {
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

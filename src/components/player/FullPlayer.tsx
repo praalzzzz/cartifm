@@ -31,7 +31,7 @@ type Panel = "queue" | "lyrics" | "audio" | "info";
 export function FullPlayer() {
   const player = usePlayer();
   const { current, expanded, setExpanded } = player;
-  const [panel, setPanel] = useState<Panel | null>("queue");
+  const [panel, setPanel] = useState<Panel | null>("lyrics");
   const [versions, setVersions] = useState<Track[] | null>(null);
   const touchStart = useRef<number | null>(null);
 
@@ -146,13 +146,13 @@ export function FullPlayer() {
 
               <div className="mt-5">
                 <div
-                  className="group relative h-[3px] cursor-pointer rounded-full bg-white/15"
+                  className="group relative h-[3px] cursor-pointer rounded-full bg-white/15 transition-[height] hover:h-[5px]"
                   onClick={(e) => {
                     const rect = e.currentTarget.getBoundingClientRect();
                     if (player.duration) player.seek(((e.clientX - rect.left) / rect.width) * player.duration);
                   }}
                 >
-                  <div className="absolute inset-y-0 left-0 rounded-full bg-bone group-hover:bg-accent" style={{ width: `${progress}%` }} />
+                  <div className="absolute inset-y-0 left-0 rounded-full bg-bone transition-[width] duration-1000 ease-linear group-hover:bg-accent" style={{ width: `${progress}%` }} />
                   <div className="absolute -top-[3px] h-[9px] w-[9px] -translate-x-1/2 rounded-full bg-bone opacity-0 transition-opacity group-hover:opacity-100" style={{ left: `${progress}%` }} />
                 </div>
                 <div className="mt-2 flex justify-between text-[10.5px] text-faint num">
@@ -174,7 +174,7 @@ export function FullPlayer() {
                     onClick={() => void player.toggle()}
                     aria-label={player.playing ? "Pause" : "Play"}
                   >
-                    {player.loading ? <Spinner size={20} /> : player.playing ? <IconPause size={22} /> : <IconPlay size={22} />}
+                    {player.loading ? <Spinner size={20} /> : player.playing ? <IconPause size={22} /> : <IconPlay size={22} className="translate-x-[1px]" />}
                   </button>
                   <button className="btn btn-ghost btn-icon" onClick={() => void player.next()} aria-label="Next">
                     <IconNext size={20} />

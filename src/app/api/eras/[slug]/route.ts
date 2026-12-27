@@ -1,6 +1,7 @@
 import { fail, handler, ok } from "@/lib/server/http";
 import { getEraBySlug, queryTracks, relatedEras, topTracksForEra } from "@/lib/server/songs";
 import { getSessionUser } from "@/lib/server/auth";
+import { get } from "@/lib/server/db";
 
 export async function GET(request: Request, { params }: { params: Promise<{ slug: string }> }) {
   return handler(async () => {
@@ -33,9 +34,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
       total: tracks.total,
       top: topTracksForEra(era.id, 5),
       related: relatedEras(era.id, 4),
-      favorited: user
-        ? Boolean((await import("@/lib/server/db")).get("SELECT 1 FROM era_favorites WHERE user_id = ? AND era_id = ?", [user.id, era.id]))
-        : false,
+      favorited: user ? Boolean(get("SELECT 1 FROM era_favorites WHERE user_id = ? AND era_id = ?", [user.id, era.id])) : false,
+      lyricsCount:
+        get<{ n: number }>(
+          `SELECT COUNT(*) AS n FROM lyrics l JOIN songs s ON s.id = l.song_id
+            WHERE s.era_id = ? AND s.archived = 0 AND s.is_canonical = 1 AND l.status = 'published'`,
+          [era.id],
+        )?.n ?? 0,
     });
   });
 }

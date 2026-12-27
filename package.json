@@ -36,6 +36,10 @@
       {
         "from": "data/cartifm.db",
         "to": "seed/cartifm.db"
+      },
+      {
+        "from": "public/icon-512.png",
+        "to": "icon.png"
       }
     ],
     "win": {

@@ -682,6 +682,30 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
   }, [position, duration, settings.speed]);
 
+  /* desktop Discord Rich Presence bridge: the Electron shell polls the API */
+  useEffect(() => {
+    const send = () => {
+      try {
+        const clientId = localStorage.getItem("cv:discord-client-id") || "1586857258476765287";
+        const pos = engineRef.current?.getPosition() ?? 0;
+        postPresence({
+          clientId,
+          enabled: Boolean(me?.privacy?.discordRpc),
+          details: !current ? "" : me?.privacy?.hideSongTitle ? "Listening on CARTIFM" : `${current.title}${current.versionLabel ? ` · ${current.versionLabel}` : ""}`,
+          state: !current ? "" : me?.privacy?.hideEra ? current.artist || "Playboi Carti" : `${current.artist || "Playboi Carti"} · ${current.eraName}`,
+          playing: Boolean(current && playing),
+          startedAt: current ? Date.now() - Math.round(pos * 1000) : null,
+        });
+      } catch {
+        /* storage unavailable */
+      }
+    };
+    send();
+    if (!playing) return;
+    const id = window.setInterval(send, 15_000);
+    return () => window.clearInterval(id);
+  }, [current, playing, me?.id, me?.privacy?.discordRpc, me?.privacy?.hideSongTitle, me?.privacy?.hideEra]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
@@ -799,6 +823,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   );
 
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
+}
+
+async function postPresence(payload: Record<string, unknown>) {
+  try {
+    await fetch("/api/desktop/presence", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+      keepalive: true,
+    });
+  } catch {
+    /* desktop bridge is optional */
+  }
 }
 
 function updateMediaSession(track: Track, info: PlayableTrack | null) {

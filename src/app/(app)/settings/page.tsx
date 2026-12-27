@@ -40,6 +40,20 @@ export default function SettingsPage() {
   const { data: lastfm, reload: reloadLastfm } = useFetch<LastfmStatus>(me ? "/api/integrations/lastfm" : null, [me?.id]);
   const [deletePassword, setDeletePassword] = useState("");
   const [localFiles, setLocalFiles] = useState<{ name: string; size: number; url: string }[]>([]);
+  const [discordClientId, setDiscordClientId] = useState("1586857258476765287");
+  const [discordStatus, setDiscordStatus] = useState<{ connected: boolean; error: string | null; enabled: boolean } | null>(null);
+
+  useEffect(() => {
+    setDiscordClientId(localStorage.getItem("cv:discord-client-id") || "1586857258476765287");
+    const load = () => {
+      void apiSafe<{ enabled: boolean; discord: { connected: boolean; error: string | null } }>("/api/desktop/presence").then((res) => {
+        if (res) setDiscordStatus({ connected: res.discord.connected, error: res.discord.error, enabled: res.enabled });
+      });
+    };
+    load();
+    const id = window.setInterval(load, 5000);
+    return () => window.clearInterval(id);
+  }, []);
 
   useEffect(() => {
     if (!me) return;
@@ -310,12 +324,68 @@ export default function SettingsPage() {
               ) : null}
             </div>
 
-            <div className="rounded-[5px] border border-white/8 p-4 text-[11px] leading-relaxed text-muted">
-              <p className="text-bone">Discord Rich Presence</p>
-              <p className="mt-1">
-                Browsers cannot open the Discord IPC socket. Rich Presence works only in the desktop wrapper, which reads the settings below. Web builds
-                show no presence at all, so nothing is faked.
-              </p>
+            <div className="rounded-[5px] border border-white/8 p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-[13px] text-bone">Discord Rich Presence</p>
+                  <p className="mt-1 max-w-[62ch] text-[11px] leading-relaxed text-muted">
+                    Works in the CARTIFM desktop app. Paste a Discord application ID from the Discord Developer Portal (Rich Presence → Art Assets is optional).
+                    The desktop app connects to your running Discord client and shows what you are listening to.
+                  </p>
+                </div>
+                {me ? (
+                  <button
+                    role="switch"
+                    aria-checked={Boolean(privacy.discordRpc)}
+                    onClick={async () => {
+                      const next = { ...privacy, discordRpc: !privacy.discordRpc };
+                      setPrivacy(next);
+                      const done = await apiSafe("/api/auth/profile", { method: "PATCH", json: { privacy: next } });
+                      if (done) {
+                        toast(next.discordRpc ? "Discord Rich Presence enabled." : "Discord Rich Presence disabled.", "success");
+                        void refresh();
+                      }
+                    }}
+                    className={`relative h-[18px] w-[32px] rounded-full transition-colors ${privacy.discordRpc ? "bg-accent" : "bg-white/15"}`}
+                    aria-label="Enable Discord Rich Presence"
+                  >
+                    <span className={`absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white transition-transform ${privacy.discordRpc ? "translate-x-[16px]" : "translate-x-[2px]"}`} />
+                  </button>
+                ) : (
+                  <Link href="/login" className="btn btn-sm">
+                    Sign in to enable
+                  </Link>
+                )}
+              </div>
+              <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,260px)_1fr]">
+                <label className="field">
+                  Discord application ID
+                  <input
+                    value={discordClientId}
+                    onChange={(e) => {
+                      const value = e.target.value.replace(/[^0-9]/g, "").slice(0, 24);
+                      setDiscordClientId(value);
+                      localStorage.setItem("cv:discord-client-id", value);
+                    }}
+                    placeholder="1586857258476765287"
+                    inputMode="numeric"
+                  />
+                </label>
+                <div className="flex items-end">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    {discordStatus?.connected ? (
+                      <span className="tag tag-moss">Connected to Discord</span>
+                    ) : discordStatus?.error ? (
+                      <span className="tag tag-gold">{discordStatus.error}</span>
+                    ) : (
+                      <span className="tag">Desktop app only</span>
+                    )}
+                    <span className="text-faint">
+                      {privacy.discordRpc ? "Presence is on." : "Presence is off."} The ID is stored on this device and read by the desktop shell.
+                    </span>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div className="rounded-[5px] border border-white/8 p-4 text-[11px] leading-relaxed text-muted">

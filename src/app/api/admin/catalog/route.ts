@@ -38,6 +38,7 @@ export async function GET(request: Request) {
       quality: url.searchParams.get("quality") ?? undefined,
       sort: url.searchParams.get("sort") ?? "recent",
       allVersions: url.searchParams.get("allVersions") === "1",
+      includeUnplayable: true,
       page: Number(url.searchParams.get("page")) || 1,
       limit: Math.min(Number(url.searchParams.get("limit")) || 50, 100),
     });

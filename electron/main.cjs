@@ -8,10 +8,15 @@ const path = require("node:path");
  * Desktop wrapper. It starts the CARTIFM server inside the app folder and
  * opens it in a window. The database lives in the user data folder so the
  * installed app keeps its own copy.
+ *
+ * It also bridges Discord Rich Presence: the web player posts its now-playing
+ * state to /api/desktop/presence, and this process forwards it over the local
+ * Discord IPC socket. No extra npm package is needed.
  */
 
 let serverProcess = null;
 let mainWindow = null;
+let localUrl = "";
 
 function freePort(start) {
   return new Promise((resolve) => {
@@ -27,6 +32,13 @@ function freePort(start) {
 
 function appRoot() {
   return app.isPackaged ? path.join(process.resourcesPath, "server") : path.join(__dirname, "..");
+}
+
+function appIcon() {
+  const candidates = app.isPackaged
+    ? [path.join(process.resourcesPath, "icon.png"), path.join(process.resourcesPath, "icon.ico")]
+    : [path.join(__dirname, "..", "public", "icon-512.png"), path.join(__dirname, "..", "build", "icon.png")];
+  return candidates.find((candidate) => fs.existsSync(candidate));
 }
 
 function prepareDatabase() {
@@ -54,10 +66,193 @@ async function waitForServer(url, timeoutMs = 90_000) {
   return false;
 }
 
+/* ----------------------------- Discord RPC ------------------------------ */
+
+class DiscordRpc {
+  constructor() {
+    this.socket = null;
+    this.clientId = null;
+    this.ready = false;
+    this.connecting = false;
+    this.lastActivity = "";
+    this.connectedAt = 0;
+  }
+
+  ipcPaths() {
+    if (process.platform === "win32") {
+      return Array.from({ length: 10 }, (_, i) => `\\\\?\\pipe\\discord-ipc-${i}`);
+    }
+    const base = process.env.XDG_RUNTIME_DIR || process.env.TMPDIR || "/tmp";
+    const flatpak = process.env.XDG_RUNTIME_DIR ? `${process.env.XDG_RUNTIME_DIR}/app/com.discordapp.Discord` : null;
+    const dirs = [base, flatpak, "/tmp", "/var/run/user"].filter(Boolean);
+    const paths = [];
+    for (const dir of dirs) for (let i = 0; i < 10; i++) paths.push(path.join(dir, `discord-ipc-${i}`));
+    return paths;
+  }
+
+  connect(clientId) {
+    if (this.clientId !== clientId) {
+      this.disconnect();
+      this.clientId = clientId;
+    }
+    if (this.socket || this.connecting || !clientId) return;
+    this.connecting = true;
+    const paths = this.ipcPaths();
+    const tryNext = (index) => {
+      if (index >= paths.length) {
+        this.connecting = false;
+        this.reportStatus(false, "Discord is not running");
+        return;
+      }
+      const socket = net.connect(paths[index]);
+      let settled = false;
+      socket.once("connect", () => {
+        settled = true;
+        this.socket = socket;
+        this.connecting = false;
+        this.send({ v: 1, client_id: clientId }, 0);
+        this.send({ cmd: "SET_ACTIVITY", args: { pid: process.pid, activity: null }, nonce: `${Date.now()}` }, 1);
+      });
+      socket.on("data", (chunk) => this.onData(chunk));
+      const fail = () => {
+        if (settled) return;
+        settled = true;
+        socket.destroy();
+        tryNext(index + 1);
+      };
+      socket.once("error", fail);
+      socket.once("close", () => {
+        if (this.socket === socket) {
+          this.socket = null;
+          this.ready = false;
+          this.lastActivity = "";
+          this.reportStatus(false, "Discord connection closed");
+        }
+      });
+      setTimeout(() => {
+        if (!this.socket && this.connecting) {
+          if (!settled) fail();
+        }
+      }, 1500);
+    };
+    tryNext(0);
+  }
+
+  onData(chunk) {
+    this.buffer = Buffer.concat([this.buffer ? this.buffer : Buffer.alloc(0), chunk]);
+    while (this.buffer.length >= 8) {
+      const opcode = this.buffer.readInt32LE(0);
+      const length = this.buffer.readInt32LE(4);
+      if (this.buffer.length < 8 + length) return;
+      const payloadText = this.buffer.subarray(8, 8 + length).toString("utf8");
+      this.buffer = this.buffer.subarray(8 + length);
+      let payload = {};
+      try {
+        payload = JSON.parse(payloadText);
+      } catch {
+        /* ignore malformed */
+      }
+      if (opcode === 3) {
+        this.reportStatus(false, payload.message || "Discord rejected the activity");
+      } else if (opcode === 1 && payload.evt === "READY") {
+        this.ready = true;
+        this.lastActivity = "";
+        this.reportStatus(true, null);
+      } else if (opcode === 1 && payload.evt === "ERROR") {
+        this.reportStatus(false, (payload.data && payload.data.message) || "Discord error");
+      }
+    }
+  }
+
+  send(payload, opcode) {
+    if (!this.socket || this.socket.destroyed) return;
+    const json = Buffer.from(JSON.stringify(payload), "utf8");
+    const header = Buffer.alloc(8);
+    header.writeInt32LE(opcode, 0);
+    header.writeInt32LE(json.length, 4);
+    try {
+      this.socket.write(Buffer.concat([header, json]));
+    } catch {
+      /* socket closed between checks */
+    }
+  }
+
+  setActivity(presence) {
+    if (!this.ready) return;
+    const signature = JSON.stringify([presence.details, presence.state, presence.playing, presence.startedAt]);
+    if (signature === this.lastActivity) return;
+    this.lastActivity = signature;
+    const activity = presence.playing
+      ? {
+          details: presence.details || "Listening on CARTIFM",
+          state: presence.state || undefined,
+          timestamps: presence.startedAt ? { start: Math.round(presence.startedAt) } : undefined,
+          instance: false,
+          type: 2,
+        }
+      : null;
+    this.send({ cmd: "SET_ACTIVITY", args: { pid: process.pid, activity }, nonce: `${Date.now()}` }, 1);
+  }
+
+  disconnect() {
+    if (this.socket) {
+      try {
+        this.socket.destroy();
+      } catch {
+        /* ignore */
+      }
+    }
+    this.socket = null;
+    this.buffer = null;
+    this.ready = false;
+    this.connecting = false;
+    this.lastActivity = "";
+  }
+
+  reportStatus(connected, error) {
+    if (!localUrl) return;
+    if (this._lastConnected === connected && this._lastError === error && Date.now() - (this._reportedAt || 0) < 20000) return;
+    this._lastConnected = connected;
+    this._lastError = error;
+    this._reportedAt = Date.now();
+    fetch(`${localUrl}/api/desktop/presence`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ connected, error }),
+      signal: AbortSignal.timeout(2000),
+    }).catch(() => undefined);
+  }
+}
+
+const rpc = new DiscordRpc();
+
+async function pollPresence() {
+  if (!localUrl) return;
+  try {
+    const res = await fetch(`${localUrl}/api/desktop/presence`, { signal: AbortSignal.timeout(2000) });
+    if (!res.ok) return;
+    const presence = await res.json();
+    const clientId = String(presence.clientId || process.env.DISCORD_CLIENT_ID || "1586857258476765287").replace(/[^0-9]/g, "");
+    if (!presence.enabled || !clientId) {
+      if (rpc.ready) rpc.setActivity({ playing: false });
+      rpc.disconnect();
+      rpc.clientId = null;
+      return;
+    }
+    if (!rpc.socket && !rpc.connecting) rpc.connect(clientId);
+    if (rpc.ready) rpc.setActivity(presence);
+  } catch {
+    /* server not ready yet */
+  }
+}
+
+/* ------------------------------- window --------------------------------- */
+
 async function start() {
   const root = appRoot();
   const port = await freePort(3111);
-  const url = `http://127.0.0.1:${port}`;
+  localUrl = `http://127.0.0.1:${port}`;
+  const url = localUrl;
 
   serverProcess = spawn(process.execPath, [path.join(root, "server.mjs")], {
     cwd: root,
@@ -90,6 +285,7 @@ async function start() {
     minHeight: 640,
     backgroundColor: "#08080a",
     title: "CARTIFM",
+    icon: appIcon(),
     autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, nodeIntegration: false },
   });
@@ -99,14 +295,19 @@ async function start() {
     void shell.openExternal(target);
     return { action: "deny" };
   });
+
+  setInterval(pollPresence, 2500);
+  void pollPresence();
 }
 
 app.on("window-all-closed", () => {
+  rpc.disconnect();
   if (serverProcess) serverProcess.kill();
   if (process.platform !== "darwin") app.quit();
 });
 
 app.on("before-quit", () => {
+  rpc.disconnect();
   if (serverProcess) serverProcess.kill();
 });
 

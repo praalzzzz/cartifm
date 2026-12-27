@@ -2,7 +2,7 @@ import { body, fail, handler, ok, str } from "@/lib/server/http";
 import { audit, auditList, requirePermission } from "@/lib/server/auth";
 import { hasPermission } from "@/lib/rbac";
 import { all, get, json, run } from "@/lib/server/db";
-import { pendingSubmissions, upsertLyrics } from "@/lib/server/lyrics";
+import { parseLyricsText, pendingSubmissions, upsertLyrics } from "@/lib/server/lyrics";
 
 export const dynamic = "force-dynamic";
 
@@ -123,18 +123,9 @@ export async function POST(request: Request) {
       const songId = Number(data.songId);
       const text = str(data.text, 30000);
       if (!songId) return fail(400, "Song is required.");
-      const lines = text
-        .split(/\r?\n/)
-        .filter((line) => line.trim().length > 0)
-        .map((line) => {
-          const match = line.match(/^\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)$/);
-          if (match) {
-            const t = Number(match[1]) * 60 + Number(match[2]) + (match[3] ? Number(`0.${match[3]}`) : 0);
-            return { t: Math.round(t * 100) / 100, text: match[4].trim() };
-          }
-          return { t: null, text: line.trim() };
-        });
-      const synced = lines.some((l) => l.t != null);
+      const parsed = parseLyricsText(text);
+      const lines = parsed.lines.filter((line) => line.text.trim().length > 0);
+      const synced = parsed.synced;
       upsertLyrics({ songId, lines, synced, source: str(data.source, 200) || "Staff transcription", status: str(data.status, 20) || "published", updatedBy: user.id });
       audit(user.id, "lyrics.save", `song:${songId}`, `${lines.length} lines, synced=${synced}`);
       return ok({ ok: true, lines: lines.length, synced });
@@ -143,12 +134,13 @@ export async function POST(request: Request) {
     if (action === "lyrics-approve" || action === "lyrics-reject") {
       if (!can("lyrics.manage")) return fail(403, "Your role cannot review lyrics.");
       const id = Number(data.id);
-      const sub = get<{ song_id: number; lines: string; status: string }>("SELECT song_id, lines, status FROM lyric_submissions WHERE id = ?", [id]);
+      const sub = get<{ song_id: number; lines: string; status: string; source: string | null; note: string | null }>("SELECT song_id, lines, status, source, note FROM lyric_submissions WHERE id = ?", [id]);
       if (!sub) return fail(404, "Submission not found.");
       if (sub.status !== "pending") return fail(409, "Already reviewed.");
       if (action === "lyrics-approve") {
         const lines = json<{ t: number | null; text: string }[]>(sub.lines, []);
-        upsertLyrics({ songId: sub.song_id, lines, synced: lines.some((l) => l.t != null), source: "Community correction", status: "published", updatedBy: user.id });
+        const label = sub.source && sub.source !== "Community" ? `${sub.source} · community` : "Community";
+        upsertLyrics({ songId: sub.song_id, lines, synced: lines.some((l) => l.t != null), source: label, status: "published", updatedBy: user.id });
         run("UPDATE lyric_submissions SET status = 'approved', reviewed_by = ? WHERE id = ?", [user.id, id]);
       } else {
         run("UPDATE lyric_submissions SET status = 'rejected', reviewed_by = ? WHERE id = ?", [user.id, id]);

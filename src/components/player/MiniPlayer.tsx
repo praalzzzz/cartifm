@@ -10,6 +10,8 @@ import {
   IconPlay,
   IconPrev,
   IconQueue,
+  IconRepeat,
+  IconShuffle,
   IconVolume,
 } from "@/components/ui/icons";
 import { formatDuration } from "@/components/ui/primitives";
@@ -28,7 +30,7 @@ export function MiniPlayer() {
           const rect = e.currentTarget.getBoundingClientRect();
           if (duration) player.seek(((e.clientX - rect.left) / rect.width) * duration);
         }}>
-          <div className="pointer-events-none absolute inset-y-0 left-0 bg-bone transition-[width] duration-200 group-hover:bg-accent" style={{ width: `${progress}%` }} />
+          <div className="pointer-events-none absolute inset-y-0 left-0 bg-bone transition-[width] duration-1000 ease-linear group-hover:bg-accent" style={{ width: `${progress}%` }} />
         </div>
         <div className="flex h-[60px] items-center gap-2 px-2 md:h-[74px] md:gap-4 md:px-4">
           <button
@@ -36,7 +38,16 @@ export function MiniPlayer() {
             onClick={() => player.setExpanded(true)}
             aria-label="Open player"
           >
-            <Cover era={current.eraName} cover={current.cover} accent={current.accent} size="sm" />
+            <span className="relative">
+              <Cover era={current.eraName} cover={current.cover} accent={current.accent} size="sm" className={playing ? "mini-cover-playing" : ""} />
+              {playing ? (
+                <span className="pointer-events-none absolute inset-x-0 bottom-1 z-[3] flex h-3 items-end justify-center gap-[2px]">
+                  {[0, 1, 2].map((bar) => (
+                    <span key={bar} className="eq-bar w-[2px] rounded-full bg-white shadow" style={{ animationDelay: `${bar * 130}ms` }} />
+                  ))}
+                </span>
+              ) : null}
+            </span>
             <span className="min-w-0">
               <span className="block truncate text-[12.5px] font-medium text-bone">{current.title}</span>
               <span className="block truncate text-[10.5px] text-muted">
@@ -58,16 +69,27 @@ export function MiniPlayer() {
           <div className="hidden flex-1 flex-col items-center gap-1 md:flex">
             <div className="flex items-center gap-1">
               <button className={`btn btn-ghost btn-icon btn-sm ${player.shuffle ? "text-accent" : ""}`} onClick={() => player.setShuffle(!player.shuffle)} aria-label="Shuffle">
-                <IconQueue size={14} />
+                <IconShuffle size={14} />
               </button>
               <button className="btn btn-ghost btn-icon btn-sm" onClick={() => void player.prev()} aria-label="Previous">
                 <IconPrev size={15} />
               </button>
-              <button className="btn btn-icon btn-sm rounded-full bg-bone text-ink hover:bg-white" onClick={() => void player.toggle()} aria-label={playing ? "Pause" : "Play"}>
-                {playing ? <IconPause size={14} /> : <IconPlay size={14} />}
+              <button
+                className="btn btn-icon btn-sm !h-9 !w-9 rounded-full bg-bone text-ink transition-transform hover:scale-105 hover:bg-white active:scale-95"
+                onClick={() => void player.toggle()}
+                aria-label={playing ? "Pause" : "Play"}
+              >
+                {playing ? <IconPause size={15} /> : <IconPlay size={15} />}
               </button>
               <button className="btn btn-ghost btn-icon btn-sm" onClick={() => void player.next()} aria-label="Next">
                 <IconNext size={15} />
+              </button>
+              <button
+                className={`btn btn-ghost btn-icon btn-sm ${player.repeat !== "off" ? "text-accent" : ""}`}
+                onClick={() => player.setRepeat(player.repeat === "off" ? "all" : player.repeat === "all" ? "one" : "off")}
+                aria-label="Repeat"
+              >
+                <IconRepeat size={14} one={player.repeat === "one"} />
               </button>
               <span className="ml-2 hidden text-[10.5px] text-faint num lg:block">
                 {formatDuration(position)} / {formatDuration(duration || current.durationSec)}

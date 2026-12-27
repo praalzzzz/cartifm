@@ -10,6 +10,7 @@ import type { EraSummary, Track } from "@/lib/types";
 import { TrackList } from "@/components/tracks";
 import { EraCard } from "@/components/cards";
 import { Cover, Skeleton, Tag, formatLongDuration } from "@/components/ui/primitives";
+import { DownloadDialog } from "@/components/download";
 import {
   IconCheck,
   IconDownload,
@@ -26,6 +27,7 @@ interface EraResponse {
   top: Track[];
   related: EraSummary[];
   favorited: boolean;
+  lyricsCount: number;
 }
 
 const SORTS = [
@@ -36,19 +38,13 @@ const SORTS = [
   { key: "added", label: "Newest leak" },
 ];
 
-const STATUS_FILTERS = [
-  { key: "", label: "All" },
-  { key: "ready", label: "Playable" },
-  { key: "external_only", label: "Links only" },
-  { key: "unavailable", label: "Unavailable" },
-];
 
 export default function EraPage() {
   const params = useParams<{ slug: string }>();
   const slug = params.slug;
   const [sort, setSort] = useState("era");
-  const [status, setStatus] = useState("");
   const [allVersions, setAllVersions] = useState(false);
+  const [downloadOpen, setDownloadOpen] = useState(false);
   const { data, loading, reload } = useFetch<EraResponse>(
     `/api/eras/${slug}?sort=${sort}&limit=500${allVersions ? "&allVersions=1" : ""}`,
     [sort, allVersions],
@@ -58,7 +54,7 @@ export default function EraPage() {
   const player = usePlayer();
   const [favorited, setFavorited] = useState<boolean | null>(null);
 
-  const tracks = useMemo(() => (status ? (data?.tracks ?? []).filter((t) => t.audioStatus === status) : data?.tracks ?? []), [data, status]);
+  const tracks = useMemo(() => data?.tracks ?? [], [data]);
   const playable = tracks.filter((t) => t.audioStatus === "ready");
   const duration = tracks.reduce((sum, t) => sum + (t.durationSec ?? 0), 0);
   const isFav = favorited ?? data?.favorited ?? false;
@@ -155,6 +151,9 @@ export default function EraPage() {
               <button className={`btn ${isFav ? "text-accent" : ""}`} onClick={toggleFavorite}>
                 {isFav ? <IconCheck size={13} /> : <IconHeart size={13} />} {isFav ? "In library" : "Add to library"}
               </button>
+              <button className="btn btn-primary" onClick={() => setDownloadOpen(true)}>
+                <IconDownload size={13} /> Download era
+              </button>
               <button className="btn" onClick={exportMetadata}>
                 <IconDownload size={13} /> Export metadata
               </button>
@@ -177,11 +176,6 @@ export default function EraPage() {
               ))}
             </div>
             <div className="hide-scrollbar flex gap-1.5 overflow-x-auto">
-              {STATUS_FILTERS.map((option) => (
-                <button key={option.key} className="chip" data-active={status === option.key} onClick={() => setStatus(option.key)}>
-                  {option.label}
-                </button>
-              ))}
               <button
                 className="chip"
                 data-active={allVersions}
@@ -207,8 +201,7 @@ export default function EraPage() {
           {!tracks.length ? <p className="mt-4 text-[12px] text-muted">No recordings match this filter.</p> : null}
 
           <p className="mt-4 text-[10.5px] leading-relaxed text-faint">
-            Recordings marked “Links only” or “No audio” exist in the trackers but have no playable stream. CARTIFM shows them honestly instead of
-            hiding them. Audio is streamed from external sources.
+            Only recordings with a working audio source are listed. Audio is streamed from external sources, and every download is tagged with metadata.
           </p>
         </div>
 
@@ -256,6 +249,16 @@ export default function EraPage() {
           </section>
         </aside>
       </div>
+
+      <DownloadDialog
+        open={downloadOpen}
+        onClose={() => setDownloadOpen(false)}
+        title={era.name}
+        subtitle={`${playable.length} playable recordings${data.lyricsCount ? ` · ${data.lyricsCount} with lyrics` : ""}`}
+        baseUrl={`/api/download/era/${era.slug}`}
+        lyricsAvailable={data.lyricsCount > 0}
+        kind="era"
+      />
     </div>
   );
 }

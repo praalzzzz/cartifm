@@ -113,7 +113,7 @@ function migrate(db: DatabaseSync) {
       bio TEXT DEFAULT '',
       role TEXT NOT NULL DEFAULT 'member',
       permissions_extra TEXT DEFAULT '[]',
-      privacy TEXT DEFAULT '{"publicProfile":true,"publicActivity":false,"discordRpc":false,"hideSongTitle":false,"hideEra":false}',
+      privacy TEXT DEFAULT '{"publicProfile":true,"publicActivity":false,"discordRpc":true,"hideSongTitle":false,"hideEra":false}',
       is_public INTEGER DEFAULT 1,
       banned INTEGER DEFAULT 0,
       created_at TEXT DEFAULT (datetime('now')),
@@ -388,6 +388,11 @@ function migrate(db: DatabaseSync) {
     db.exec("ALTER TABLE songs ADD COLUMN is_canonical INTEGER DEFAULT 1");
   }
   db.exec("CREATE INDEX IF NOT EXISTS idx_songs_canonical ON songs(is_canonical)");
+
+  const subColumns = (db.prepare("PRAGMA table_info(lyric_submissions)").all() as { name: string }[]).map((c) => c.name);
+  if (!subColumns.includes("source")) {
+    db.exec("ALTER TABLE lyric_submissions ADD COLUMN source TEXT DEFAULT 'Community'");
+  }
 
   globalThis.__cartiMigrated = true;
 }

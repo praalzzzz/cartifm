@@ -119,10 +119,14 @@ export interface TrackQuery {
   excludeIds?: number[];
   /** Show every version of a song instead of only the canonical one. */
   allVersions?: boolean;
+  /** Admin only: include recordings that have no streamable audio. */
+  includeUnplayable?: boolean;
 }
 
 export function queryTracks(params: TrackQuery): { tracks: Track[]; total: number; page: number; pages: number } {
   const where: string[] = ["s.archived = 0"];
+  // Songs without a playable audio source are removed from the public catalogue.
+  if (!params.includeUnplayable) where.push("s.audio_status = 'ready'");
   if (!params.allVersions) where.push("s.is_canonical = 1");
   const args: unknown[] = [];
 
@@ -295,7 +299,7 @@ export function listEras(): EraSummary[] {
             SUM(CASE WHEN s.audio_status = 'ready' THEN 1 ELSE 0 END) AS playable_count,
             SUM(s.duration_sec) AS duration
        FROM eras e
-       LEFT JOIN songs s ON s.era_id = e.id AND s.archived = 0 AND s.is_canonical = 1
+       LEFT JOIN songs s ON s.era_id = e.id AND s.archived = 0 AND s.is_canonical = 1 AND s.audio_status = 'ready'
       WHERE e.is_hidden = 0
       GROUP BY e.id
       ORDER BY e.sort_order ASC, e.name ASC`,

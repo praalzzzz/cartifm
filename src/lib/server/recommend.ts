@@ -215,12 +215,20 @@ export function madeForYou(taste: Taste): { key: string; title: string; subtitle
   return mixes.filter((m) => m.tracks.length > 0);
 }
 
+export interface DJSegment {
+  id: string;
+  title: string;
+  commentary: string;
+  tracks: Track[];
+}
+
 export interface DJSession {
   key: string;
   title: string;
   intro: string;
   tracks: Track[];
   targetMinutes: number;
+  segments: DJSegment[];
 }
 
 export function djSession(
@@ -278,7 +286,49 @@ export function djSession(
       }`
     : `You have no listening history here yet, so this is the vault's own rotation: ${selected.length} tracks, about ${minutes} minutes.`;
 
-  return { key: `dj-${Date.now()}`, title, intro, tracks: selected, targetMinutes: minutes };
+  const segments = buildDjSegments(selected, taste, { discovery: Boolean(options.discovery), eraName, topEra: topEra ?? null });
+
+  return { key: `dj-${Date.now()}`, title, intro, tracks: selected, targetMinutes: minutes, segments };
+}
+
+/** Splits a DJ session into Spotify-DJ style blocks with spoken-style commentary. */
+function buildDjSegments(
+  tracks: Track[],
+  taste: Taste,
+  context: { discovery: boolean; eraName: string; topEra: string | null },
+): DJSegment[] {
+  const segments: DJSegment[] = [];
+  const blockSize = 3;
+  for (let start = 0; start < tracks.length; start += blockSize) {
+    const block = tracks.slice(start, start + blockSize);
+    const index = segments.length;
+    const leadEra = block[0].eraName;
+    const eras = [...new Set(block.map((track) => track.eraName))];
+    const eraList = eras.length > 1 ? `${eras.slice(0, -1).join(", ")} and ${eras[eras.length - 1]}` : eras[0];
+    let commentary: string;
+    if (index === 0) {
+      commentary = context.eraName
+        ? `Let's stay in ${context.eraName}. Starting with "${block[0].title}".`
+        : context.discovery
+          ? `Here is something new for you. Starting with "${block[0].title}" from ${leadEra}.`
+          : context.topEra
+            ? `You keep coming back to ${context.topEra}, so let's start there with "${block[0].title}".`
+            : `Welcome to the vault. Let's open with "${block[0].title}" from ${leadEra}.`;
+    } else if (context.discovery) {
+      commentary = `Next, a few you have not heard yet, from ${eraList}. Starting with "${block[0].title}".`;
+    } else if (taste.topEraIds.length && block.some((track) => taste.eraScores.get(track.eraId))) {
+      commentary = `Staying with the eras you replay. This block touches ${eraList}, starting with "${block[0].title}".`;
+    } else {
+      commentary = `Keeping the energy up with ${eraList}. Here is "${block[0].title}".`;
+    }
+    segments.push({
+      id: `seg-${index + 1}`,
+      title: index === 0 ? "Opening block" : `Block ${index + 1}`,
+      commentary,
+      tracks: block,
+    });
+  }
+  return segments;
 }
 
 export function logFeedback(input: { userId: number | null; sessionKey: string | null; action: string; songId?: number | null; eraId?: number | null }) {
@@ -304,7 +354,7 @@ export function trending(limit = 12): Track[] {
 export function recentlyAdded(limit = 12): Track[] {
   const rows = all<SongRow & { version_count: number }>(
     `SELECT ${SELECT_FIELDS} FROM songs s JOIN eras e ON e.id = s.era_id
-      WHERE s.archived = 0 ORDER BY s.created_at DESC, s.id DESC LIMIT ?`,
+      WHERE s.archived = 0 AND s.audio_status = 'ready' ORDER BY s.created_at DESC, s.id DESC LIMIT ?`,
     [limit],
   );
   return rows.map(mapTrack);
@@ -313,7 +363,7 @@ export function recentlyAdded(limit = 12): Track[] {
 export function newFromTrackers(limit = 12): Track[] {
   const rows = all<SongRow & { version_count: number }>(
     `SELECT ${SELECT_FIELDS} FROM songs s JOIN eras e ON e.id = s.era_id
-      WHERE s.archived = 0 AND s.leak_date IS NOT NULL
+      WHERE s.archived = 0 AND s.audio_status = 'ready' AND s.leak_date IS NOT NULL
       ORDER BY s.leak_date DESC, s.id DESC LIMIT ?`,
     [limit],
   );

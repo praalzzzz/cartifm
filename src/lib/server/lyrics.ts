@@ -1,8 +1,18 @@
 import { all, get, json, run } from "./db";
 
+export interface LyricWord {
+  t: number;
+  e?: number;
+  text: string;
+}
+
 export interface LyricLine {
   t: number | null;
+  /** Optional end time (seconds). Present for lines imported from synced sources. */
+  e?: number | null;
   text: string;
+  /** Optional word-level timings (from AI sync or enhanced LRC). */
+  words?: LyricWord[];
 }
 
 export interface LyricsRecord {
@@ -10,6 +20,13 @@ export interface LyricsRecord {
   synced: boolean;
   source: string;
   status: string;
+}
+
+export interface LyricsMeta {
+  title: string;
+  artist: string;
+  album?: string;
+  durationSec?: number | null;
 }
 
 /**
@@ -22,8 +39,9 @@ export function getLyricsFor(songId: number): LyricsRecord | null {
     [songId],
   );
   if (!row) return null;
+  const lines = json<LyricLine[]>(row.lines, []);
   return {
-    lines: json<LyricLine[]>(row.lines, []),
+    lines,
     synced: Number(row.synced) === 1,
     source: row.source,
     status: row.status,
@@ -52,29 +70,234 @@ export function upsertLyrics(input: {
   );
 }
 
-export function parseLyricsText(text: string): { lines: LyricLine[]; synced: boolean } {
-  const raw = text.split(/\r?\n/);
-  let synced = false;
-  const lines: LyricLine[] = [];
-  for (const line of raw) {
-    const match = line.match(/^\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)$/);
-    if (match) {
-      synced = true;
-      const seconds = Number(match[1]) * 60 + Number(match[2]) + (match[3] ? Number(`0.${match[3]}`) : 0);
-      lines.push({ t: Math.round(seconds * 100) / 100, text: match[4].trim() });
-    } else {
-      lines.push({ t: null, text: line.trim() });
-    }
-  }
-  return { lines, synced };
+const TIME_TAG = /^\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/;
+const WORD_TAG = /<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>/g;
+
+function tagSeconds(min: string, sec: string, frac?: string): number {
+  const f = frac ? Number(`0.${frac}`) : 0;
+  return Math.round((Number(min) * 60 + Number(sec) + f) * 1000) / 1000;
 }
 
-export function submitLyrics(songId: number, userId: number | null, lines: LyricLine[], note: string) {
-  run("INSERT INTO lyric_submissions (song_id, user_id, lines, note) VALUES (?, ?, ?, ?)", [
+function parseEnhancedWords(text: string, lineStart: number, nextLineStart: number | null): { text: string; words: LyricWord[] } {
+  const matches = [...text.matchAll(WORD_TAG)];
+  if (!matches.length) return { text: text.trim(), words: [] };
+  const words: LyricWord[] = [];
+  for (let i = 0; i < matches.length; i++) {
+    const m = matches[i];
+    const start = tagSeconds(m[1], m[2], m[3]);
+    const from = (m.index ?? 0) + m[0].length;
+    const to = i + 1 < matches.length ? matches[i + 1].index ?? text.length : text.length;
+    const word = text.slice(from, to).trim();
+    if (!word) continue;
+    words.push({ t: start, text: word });
+  }
+  for (let i = 0; i < words.length; i++) {
+    const next = i + 1 < words.length ? words[i + 1].t : nextLineStart ?? words[i].t + Math.max(0.35, words[i].text.length * 0.09);
+    words[i].e = Math.max(words[i].t + 0.05, Math.min(next, words[i].t + 2.5));
+  }
+  return { text: words.map((w) => w.text).join(" "), words };
+}
+
+/**
+ * Parses LRC (plain or enhanced word timing), simple `.lrc` without timestamps
+ * and pasted plain text. Multiple time tags on one line expand to repetitions.
+ */
+export function parseLyricsText(text: string): { lines: LyricLine[]; synced: boolean; wordTimed: boolean } {
+  const raw = text.replace(/^\uFEFF/, "").split(/\r?\n/);
+  const timed: { t: number; body: string }[] = [];
+  const untimed: string[] = [];
+  let sawTimed = false;
+
+  for (const line of raw) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      if (timed.length || sawTimed) untimed.push("");
+      continue;
+    }
+    if (TIME_TAG.test(trimmed)) {
+      let rest = trimmed;
+      const stamps: number[] = [];
+      let match: RegExpExecArray | null;
+      while ((match = TIME_TAG.exec(rest))) {
+        stamps.push(tagSeconds(match[1], match[2], match[3]));
+        rest = rest.slice(match[0].length).trimStart();
+      }
+      sawTimed = true;
+      for (const t of stamps) timed.push({ t, body: rest });
+    } else if (/^\[(ti|ar|al|by|offset|re|ve|length|au|la):/i.test(trimmed)) {
+      continue;
+    } else {
+      untimed.push(trimmed);
+    }
+  }
+
+  if (!sawTimed) {
+    return { lines: untimed.map((line) => ({ t: null, text: line })), synced: false, wordTimed: false };
+  }
+
+  timed.sort((a, b) => a.t - b.t);
+  let wordTimed = false;
+  const lines: LyricLine[] = timed.map((entry, i) => {
+    const next = i + 1 < timed.length ? timed[i + 1].t : null;
+    if (WORD_TAG.test(entry.body)) {
+      WORD_TAG.lastIndex = 0;
+      wordTimed = true;
+      const parsed = parseEnhancedWords(entry.body, entry.t, next);
+      return {
+        t: entry.t,
+        e: next != null ? Math.max(entry.t + 0.2, Math.min(next - 0.02, entry.t + 12)) : null,
+        text: parsed.text,
+        words: parsed.words,
+      };
+    }
+    WORD_TAG.lastIndex = 0;
+    return {
+      t: entry.t,
+      e: next != null ? Math.max(entry.t + 0.2, Math.min(next - 0.02, entry.t + 12)) : null,
+      text: entry.body,
+    };
+  });
+  return { lines, synced: true, wordTimed };
+}
+
+/* ------------------------------ export formats --------------------------- */
+
+function lrcTime(seconds: number): string {
+  const safe = Math.max(0, seconds);
+  const total = Math.round(safe * 100);
+  const m = Math.floor(total / 6000);
+  const cs = total % 6000;
+  return `${String(m).padStart(2, "0")}:${String(Math.floor(cs / 100)).padStart(2, "0")}.${String(cs % 100).padStart(2, "0")}`;
+}
+
+function ttmlTime(seconds: number): string {
+  const safe = Math.max(0, seconds);
+  const ms = Math.round(safe * 1000);
+  const m = Math.floor(ms / 60000);
+  const s = Math.floor((ms % 60000) / 1000);
+  const rest = ms % 1000;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(rest).padStart(3, "0")}`;
+}
+
+function xmlEscape(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+export function linesToLrc(lines: LyricLine[], meta: LyricsMeta): string {
+  const out: string[] = [];
+  if (meta.title) out.push(`[ti:${meta.title}]`);
+  if (meta.artist) out.push(`[ar:${meta.artist}]`);
+  if (meta.album) out.push(`[al:${meta.album}]`);
+  if (meta.durationSec) {
+    const total = Math.round(meta.durationSec);
+    out.push(`[length:${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}]`);
+  }
+  out.push("[by:CartiFM]");
+  for (const line of lines) {
+    if (!line.text?.trim()) continue;
+    if (line.t == null) {
+      out.push(line.text.trim());
+      continue;
+    }
+    if (line.words?.length) {
+      const parts = line.words.map((w) => `<${lrcTime(w.t)}>${w.text}`).join(" ");
+      const end = line.e ?? line.words[line.words.length - 1].e;
+      out.push(`[${lrcTime(line.t)}] ${parts}${end ? ` <${lrcTime(end)}>` : ""}`);
+      continue;
+    }
+    out.push(`[${lrcTime(line.t)}] ${line.text.trim()}`);
+  }
+  return out.join("\n") + "\n";
+}
+
+/** TTML for Apple Music / Spicy Lyrics. Uses word timing when available, line timing otherwise. */
+export function linesToTtml(lines: LyricLine[], meta: LyricsMeta): string {
+  const timed = lines.filter((line) => line.text?.trim() && line.t != null);
+  const hasWords = timed.some((line) => line.words?.length);
+  const timing = hasWords ? "Word" : "Line";
+  const endOf = (line: LyricLine, index: number): number => {
+    if (line.e != null) return line.e;
+    const next = timed[index + 1]?.t;
+    if (next != null) return Math.max((line.t ?? 0) + 0.5, next - 0.05);
+    return (line.t ?? 0) + 5;
+  };
+  let duration = meta.durationSec ?? 0;
+  for (let i = 0; i < timed.length; i++) duration = Math.max(duration, endOf(timed[i], i));
+
+  const out: string[] = [];
+  out.push('<?xml version="1.0" encoding="UTF-8"?>');
+  out.push(
+    '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" itunes:timing="' +
+      timing +
+      '" xml:lang="en">',
+  );
+  out.push("  <head>");
+  out.push("    <metadata>");
+  if (meta.title) out.push(`      <ttm:title>${xmlEscape(meta.title)}</ttm:title>`);
+  out.push('      <ttm:agent type="person" xml:id="v1">');
+  out.push(`        <ttm:name type="full">${xmlEscape(meta.artist || "Playboi Carti")}</ttm:name>`);
+  out.push("      </ttm:agent>");
+  out.push('      <iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal" leadingSilence="0">');
+  out.push("        <translations/>");
+  out.push("      </iTunesMetadata>");
+  out.push("    </metadata>");
+  out.push("  </head>");
+  out.push(`  <body dur="${ttmlTime(duration)}">`);
+  if (timed.length) {
+    out.push(`    <div begin="${ttmlTime(timed[0].t ?? 0)}" end="${ttmlTime(endOf(timed[timed.length - 1], timed.length - 1))}">`);
+    timed.forEach((line, index) => {
+      const start = line.t ?? 0;
+      const end = Math.max(endOf(line, index), start + 0.001);
+      const open = `      <p begin="${ttmlTime(start)}" end="${ttmlTime(end)}" itunes:key="L${index + 1}" ttm:agent="v1">`;
+      if (!line.words?.length) {
+        out.push(`${open}${xmlEscape(line.text.trim())}</p>`);
+        return;
+      }
+      const spans = line.words.map((word, wi) => {
+        const ws = Math.max(start, Math.min(end - 0.001, word.t));
+        const nextWord = line.words![wi + 1]?.t;
+        const we = Math.max(ws + 0.001, Math.min(end, word.e ?? nextWord ?? end));
+        return `<span begin="${ttmlTime(ws)}" end="${ttmlTime(we)}">${xmlEscape(word.text)}</span>`;
+      });
+      out.push(`${open}${spans.join(" ")}</p>`);
+    });
+    out.push("    </div>");
+  }
+  out.push("  </body>");
+  out.push("</tt>");
+  return out.join("\n") + "\n";
+}
+
+export function linesToPlain(lines: LyricLine[]): string {
+  return lines.map((line) => line.text ?? "").join("\n") + "\n";
+}
+
+export type LyricsFormat = "lrc" | "ttml";
+
+export function exportLyrics(songId: number, format: LyricsFormat) {
+  const record = getLyricsFor(songId);
+  if (!record || !record.lines.length) return null;
+  const row = get<{ title: string; artist: string; era_name: string; duration_sec: number | null }>(
+    "SELECT s.title, s.artist, s.duration_sec, e.name AS era_name FROM songs s JOIN eras e ON e.id = s.era_id WHERE s.id = ?",
+    [songId],
+  );
+  if (!row) return null;
+  const meta: LyricsMeta = { title: row.title, artist: row.artist || "Playboi Carti", album: row.era_name, durationSec: row.duration_sec };
+  if (format === "ttml") {
+    return { filename: `${row.title}.ttml`, mime: "application/ttml+xml; charset=utf-8", content: linesToTtml(record.lines, meta), wordTimed: record.lines.some((l) => l.words?.length) };
+  }
+  return { filename: `${row.title}.lrc`, mime: "text/plain; charset=utf-8", content: linesToLrc(record.lines, meta), wordTimed: record.lines.some((l) => l.words?.length) };
+}
+
+/* ------------------------------ submissions ------------------------------ */
+
+export function submitLyrics(songId: number, userId: number | null, lines: LyricLine[], note: string, source = "Community") {
+  run("INSERT INTO lyric_submissions (song_id, user_id, lines, note, source) VALUES (?, ?, ?, ?, ?)", [
     songId,
     userId,
     JSON.stringify(lines),
-    note,
+    note.slice(0, 300),
+    source.slice(0, 60) || "Community",
   ]);
 }
 

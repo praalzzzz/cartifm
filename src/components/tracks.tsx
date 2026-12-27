@@ -6,6 +6,7 @@ import { usePlayer, useToast, useAuth } from "@/components/providers";
 import { api, apiSafe } from "@/lib/client/api";
 import type { PlaylistSummary, Track } from "@/lib/types";
 import { Cover, Modal, Tag, formatDuration, tagTone } from "@/components/ui/primitives";
+import { DownloadDialog } from "@/components/download";
 import {
   IconDownload,
   IconFlag,
@@ -122,6 +123,8 @@ export function TrackMenu({ track, open, onClose }: { track: Track; open: boolea
   const [playlists, setPlaylists] = useState<PlaylistSummary[] | null>(null);
   const [showLists, setShowLists] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [downloadOpen, setDownloadOpen] = useState(false);
+  const [lyricsAvailable, setLyricsAvailable] = useState(false);
   const [reason, setReason] = useState("");
 
   useEffect(() => {
@@ -132,7 +135,12 @@ export function TrackMenu({ track, open, onClose }: { track: Track; open: boolea
     if (me && playlists === null) {
       void apiSafe<{ playlists: PlaylistSummary[] }>("/api/playlists").then((data) => setPlaylists(data?.playlists ?? []));
     }
-  }, [open, me, playlists]);
+    if (track.audioStatus === "ready") {
+      void apiSafe<{ lyrics: { lines: unknown[] } | null }>(`/api/lyrics/${track.id}`).then((data) => {
+        setLyricsAvailable(Boolean(data?.lyrics && data.lyrics.lines.length > 0));
+      });
+    }
+  }, [open, me, playlists, track.id, track.audioStatus]);
 
   return (
     <>
@@ -171,22 +179,9 @@ export function TrackMenu({ track, open, onClose }: { track: Track; open: boolea
           {track.audioStatus === "ready" ? (
             <MenuItem
               icon={<IconDownload size={14} />}
-              label="Download audio"
-              onClick={async () => {
-                const res = await fetch(`/api/download/${track.id}`);
-                if (!res.ok) {
-                  const data = (await res.json().catch(() => ({}))) as { error?: string };
-                  toast(data.error ?? "This recording cannot be downloaded.", "error");
-                } else {
-                  const blob = await res.blob();
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement("a");
-                  a.href = url;
-                  a.download = `${track.artist ?? "Playboi Carti"} - ${track.title}.mp3`.replace(/[/\\?%*:|"<>]/g, "-");
-                  a.click();
-                  URL.revokeObjectURL(url);
-                  toast("Download started.", "success");
-                }
+              label="Download audio…"
+              onClick={() => {
+                setDownloadOpen(true);
                 onClose();
               }}
             />
@@ -243,6 +238,15 @@ export function TrackMenu({ track, open, onClose }: { track: Track; open: boolea
           </div>
         ) : null}
       </Modal>
+
+      <DownloadDialog
+        open={downloadOpen}
+        onClose={() => setDownloadOpen(false)}
+        title={track.title}
+        subtitle={`${track.artist || "Playboi Carti"} · ${track.eraName}${track.versionLabel ? ` · ${track.versionLabel}` : ""}`}
+        baseUrl={`/api/download/${track.id}`}
+        lyricsAvailable={lyricsAvailable}
+      />
 
       <Modal open={reportOpen} onClose={() => setReportOpen(false)} title="Report a problem" width="440px">
         <p className="mb-3 text-[12px] text-muted">

@@ -10,16 +10,29 @@ export async function GET(_request: Request, { params }: { params: Promise<{ son
   });
 }
 
+/**
+ * Community lyrics submission. Users can paste LRC (with or without word
+ * timing) or plain text. Everything goes to lyric_submissions and waits for an
+ * admin or moderator to approve it.
+ */
 export async function POST(request: Request, { params }: { params: Promise<{ songId: string }> }) {
   return handler(async () => {
     const songId = Number((await params).songId);
     if (!Number.isFinite(songId)) return fail(400, "Invalid song id.");
     const user = await getSessionUser();
     const data = await body(request);
-    const text = str(data.text, 20000);
-    if (text.length < 5) return fail(400, "The correction is empty.");
+    const text = str(data.text, 40000);
+    if (text.length < 5) return fail(400, "The lyrics are empty.");
+    const source = str(data.source, 60) || "Community";
     const parsed = parseLyricsText(text);
-    submitLyrics(songId, user?.id ?? null, parsed.lines, str(data.note, 300));
-    return ok({ ok: true, message: "Correction sent to moderators." });
+    if (!parsed.lines.some((line) => line.text.trim())) return fail(400, "The lyrics are empty.");
+    submitLyrics(songId, user?.id ?? null, parsed.lines, str(data.note, 300), source);
+    return ok({
+      ok: true,
+      synced: parsed.synced,
+      wordTimed: parsed.wordTimed,
+      lines: parsed.lines.length,
+      message: "Submitted for admin approval.",
+    });
   });
 }
