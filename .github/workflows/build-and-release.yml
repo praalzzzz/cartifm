@@ -74,7 +74,7 @@ jobs:
         run: |
           set -e
           TAG="build-${{ github.run_number }}"
-          gh release create "$TAG" windows/* ios/* \
+          gh release create "$TAG" windows/*.exe ios/*.ipa \
             --repo praalzzzz/cartifm \
             --title "CARTIFM build ${{ github.run_number }}" \
             --notes "Windows .exe (installer + portable) and unsigned iOS .ipa built by GitHub Actions (run ${{ github.run_number }})."
