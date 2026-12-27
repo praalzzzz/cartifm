@@ -10,3 +10,5 @@ Thumbs.db
 ios/App/CapApp-SPM/symlinks/
 
 .vercel
+
+.agents/
