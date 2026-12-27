@@ -7,7 +7,7 @@ import { exportLyrics, type LyricsFormat, type LyricsRecord } from "@/lib/server
 import { getLyricsFor } from "@/lib/server/lyrics";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 600;
+export const maxDuration = 300;
 
 const MAX_TRACKS = 150;
 
