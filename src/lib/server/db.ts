@@ -487,6 +487,7 @@ async function pushSnapshot(): Promise<void> {
       contentType: "application/gzip",
       addRandomSuffix: false,
       allowOverwrite: true,
+      abortSignal: AbortSignal.timeout(15_000),
     };
     try {
       const result = await blobPut(SNAPSHOT_PATH, gz, {
@@ -513,6 +514,7 @@ async function pullSnapshot(): Promise<void> {
     const result = await blobGet(SNAPSHOT_PATH, {
       access: "private",
       useCache: false,
+      abortSignal: AbortSignal.timeout(10_000),
       ...(globalThis.__cartiRemoteEtag ? { ifNoneMatch: globalThis.__cartiRemoteEtag } : {}),
     });
     if (!result || result.statusCode === 304 || !result.stream) return;
@@ -533,19 +535,22 @@ async function pullSnapshot(): Promise<void> {
   }
 }
 
-/** Call before a request reads the database. */
+/**
+ * Call before a request reads the database. It runs inside the lock that
+ * handler() takes, so it must not take the lock again.
+ */
 export function syncDbIn(): Promise<void> {
   if (!remoteDbEnabled()) return Promise.resolve();
   const now = Date.now();
   if (now - (globalThis.__cartiLastPull ?? 0) < 700) return Promise.resolve();
   globalThis.__cartiLastPull = now;
-  return withDbLock(pullSnapshot);
+  return pullSnapshot();
 }
 
-/** Call after a request that may have changed the database. */
+/** Call after a request that may have changed the database. Also runs inside the handler lock. */
 export function syncDbOut(): Promise<void> {
   if (!remoteDbEnabled() || !globalThis.__cartiDirty) return Promise.resolve();
-  return withDbLock(pushSnapshot);
+  return pushSnapshot();
 }
 
 export function getDb(): DatabaseSync {
