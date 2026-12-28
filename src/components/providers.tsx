@@ -69,6 +69,7 @@ export interface Me {
   id: number;
   username: string;
   displayName: string | null;
+  bio?: string | null;
   role: string;
   avatar: string | null;
   email: string | null;
@@ -319,6 +320,24 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     engineRef.current?.updateSettings(settings);
     if (engineRef.current) setAnalyser(engineRef.current.getAnalyser());
   }, [settings]);
+
+  /* Mobile browsers suspend audio when the app goes to the background.
+     Resume it when the app is visible again or when the user taps the screen. */
+  useEffect(() => {
+    const resume = () => {
+      if (document.visibilityState === "visible" || document.visibilityState === undefined) {
+        void engineRef.current?.resumeContext();
+      }
+    };
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("focus", resume);
+    window.addEventListener("pointerdown", resume);
+    return () => {
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("focus", resume);
+      window.removeEventListener("pointerdown", resume);
+    };
+  }, []);
 
   const finalizeSession = useCallback(
     async (completed: boolean) => {

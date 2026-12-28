@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { useAuth, useToast } from "@/components/providers";
+import { useEffect, useRef, useState } from "react";
+import { useAuth, usePlayer, useToast } from "@/components/providers";
 import { api, apiSafe } from "@/lib/client/api";
 import { useFetch } from "@/lib/client/hooks";
-import { Skeleton, Tabs, Tag, formatDuration } from "@/components/ui/primitives";
+import { Modal, Skeleton, Tabs, Tag, formatDuration } from "@/components/ui/primitives";
 import { IconCheck, IconEdit, IconTrash, IconUpload, IconClose } from "@/components/ui/icons";
 import type { Announcement, Track } from "@/lib/types";
 import { ROLES } from "@/lib/rbac";
@@ -1079,6 +1079,14 @@ function Lyrics() {
   const [songId, setSongId] = useState("");
   const [text, setText] = useState("");
   const [source, setSource] = useState("Staff transcription");
+  const [reviewing, setReviewing] = useState<{
+    id: number;
+    song_id: number;
+    title: string;
+    username: string;
+    lines: { t: number | null; text: string }[];
+    source?: string | null;
+  } | null>(null);
 
   return (
     <div className="grid gap-5 lg:grid-cols-2">
@@ -1156,7 +1164,10 @@ function Lyrics() {
                 <p className="mt-1 line-clamp-3 whitespace-pre-line text-[10.5px] text-muted">
                   {submission.lines.map((line) => line.text).join("\n")}
                 </p>
-                <div className="mt-2 flex gap-2">
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button className="btn btn-primary btn-sm" onClick={() => setReviewing(submission)}>
+                    Review with player
+                  </button>
                   <button
                     className="btn btn-sm"
                     onClick={async () => {
@@ -1184,7 +1195,135 @@ function Lyrics() {
           <p className="text-[11px] text-muted">No pending corrections.</p>
         )}
       </div>
+      <LyricsReviewModal
+        submission={reviewing}
+        onClose={() => setReviewing(null)}
+        onDone={() => {
+          setReviewing(null);
+          reload();
+        }}
+      />
     </div>
+  );
+}
+
+function LyricsReviewModal({
+  submission,
+  onClose,
+  onDone,
+}: {
+  submission: { id: number; song_id: number; title: string; username: string; lines: { t: number | null; text: string }[] } | null;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const player = usePlayer();
+  const { toast } = useToast();
+  const [busy, setBusy] = useState(false);
+  const startedRef = useRef<number | null>(null);
+  const playerRef = useRef(player);
+  playerRef.current = player;
+
+  useEffect(() => {
+    if (!submission) return;
+    if (startedRef.current === submission.id) return;
+    startedRef.current = submission.id;
+    void apiSafe<{ track: Track }>(`/api/tracks/${submission.song_id}`).then((res) => {
+      if (res?.track) void playerRef.current.playQueue([res.track], 0, "Lyrics review");
+    });
+  }, [submission]);
+
+  const finish = () => {
+    playerRef.current.pause();
+    startedRef.current = null;
+    onClose();
+  };
+
+  if (!submission) return null;
+  const lines = submission.lines;
+  const synced = lines.some((line) => line.t != null);
+  const activeIndex = synced
+    ? lines.reduce((acc, line, i) => (line.t != null && line.t <= player.position + 0.15 ? i : acc), -1)
+    : -1;
+  const duration = player.duration || 0;
+
+  const review = async (action: "lyrics-approve" | "lyrics-reject") => {
+    setBusy(true);
+    const res = await apiSafe("/api/admin/system", { method: "POST", json: { action, id: submission.id } });
+    setBusy(false);
+    if (!res) {
+      toast("Could not save the review.", "error");
+      return;
+    }
+    toast(action === "lyrics-approve" ? "Approved and published." : "Submission rejected.", "success");
+    playerRef.current.pause();
+    startedRef.current = null;
+    onDone();
+  };
+
+  return (
+    <Modal open onClose={finish} title={`Review lyrics · ${submission.title}`} width="680px">
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted">
+          <Tag tone={synced ? "moss" : "gold"}>{synced ? "Synced" : "Plain"}</Tag>
+          <span>by {submission.username ?? "guest"}</span>
+          <span className="text-faint">Song #{submission.song_id}</span>
+          {player.current && player.current.id !== submission.song_id ? (
+            <span className="text-accent-soft">Another song is playing in the player.</span>
+          ) : null}
+        </div>
+
+        <div className="max-h-[46dvh] space-y-2 overflow-y-auto overscroll-contain rounded-[5px] border border-white/8 bg-ink/40 p-3 text-[14px] leading-[1.6]">
+          {lines.length ? (
+            lines.map((line, i) => (
+              <p
+                key={i}
+                onClick={() => line.t != null && player.seek(line.t)}
+                className={`${line.t != null ? "cursor-pointer" : ""} ${
+                  i === activeIndex ? "font-semibold text-bone" : activeIndex >= 0 && i < activeIndex ? "text-muted/50" : "text-muted"
+                }`}
+              >
+                {line.text || "…"}
+              </p>
+            ))
+          ) : (
+            <p className="text-[12px] text-muted">This submission has no lines.</p>
+          )}
+        </div>
+
+        <div>
+          <div
+            className="relative h-[4px] cursor-pointer rounded-full bg-white/15"
+            onClick={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              if (duration) player.seek(((e.clientX - rect.left) / rect.width) * duration);
+            }}
+          >
+            <div className="absolute inset-y-0 left-0 rounded-full bg-bone" style={{ width: `${duration ? Math.min(100, (player.position / duration) * 100) : 0}%` }} />
+          </div>
+          <div className="mt-1.5 flex justify-between text-[10.5px] text-faint num">
+            <span>{formatDuration(player.position)}</span>
+            <span>{player.loading ? "Loading…" : formatDuration(duration || player.current?.durationSec)}</span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button className="btn btn-sm" onClick={() => void player.toggle()}>
+            {player.playing ? "Pause" : "Play"}
+          </button>
+          <div className="flex flex-wrap gap-2">
+            <button className="btn btn-sm" disabled={busy} onClick={finish}>
+              Close
+            </button>
+            <button className="btn btn-sm text-accent" disabled={busy} onClick={() => void review("lyrics-reject")}>
+              Decline
+            </button>
+            <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => void review("lyrics-approve")}>
+              Approve
+            </button>
+          </div>
+        </div>
+      </div>
+    </Modal>
   );
 }
 

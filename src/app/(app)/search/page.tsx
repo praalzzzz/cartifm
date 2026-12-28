@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useFetch, useLocalStorage } from "@/lib/client/hooks";
+import { usePlayer } from "@/components/providers";
 import { useDebounced } from "@/components/ui/primitives";
 import type { EraSummary, Track } from "@/lib/types";
 import { TrackList } from "@/components/tracks";
@@ -31,6 +32,7 @@ export default function SearchPage() {
   const [page, setPage] = useState(1);
   const [recent, setRecent] = useLocalStorage<string[]>("cv:recent-searches", []);
   const inputRef = useRef<HTMLInputElement>(null);
+  const player = usePlayer();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -127,16 +129,17 @@ export default function SearchPage() {
               <span className="ml-auto text-[10px] text-faint">Era</span>
             </Link>
           ))}
-          {suggestions.tracks.slice(0, 5).map((track) => (
-            <Link
+          {suggestions.tracks.slice(0, 5).map((track, index) => (
+            <button
               key={track.id}
-              href={`/?track=${track.id}`}
-              className="flex items-center gap-2 rounded px-2 py-1.5 text-[12px] text-muted hover:bg-white/5 hover:text-bone"
+              type="button"
+              onClick={() => void player.playQueue(suggestions.tracks, index, "Search")}
+              className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] text-muted hover:bg-white/5 hover:text-bone"
             >
               <Cover era={track.eraName} cover={track.cover} accent={track.accent} size="xs" />
               <span className="truncate">{track.title}</span>
               <span className="ml-auto shrink-0 text-[10px] text-faint">{track.eraName}</span>
-            </Link>
+            </button>
           ))}
         </div>
       ) : null}

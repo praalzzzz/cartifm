@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { ROLE_LABELS, type Role } from "@/lib/rbac";
 import { IconClose } from "./icons";
 
@@ -187,23 +188,26 @@ export function Modal({
       if (e.key === "Escape") onClose();
     };
     document.addEventListener("keydown", onKey);
+    const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = "";
+      document.body.style.overflow = previous;
     };
   }, [open, onClose]);
 
-  if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={title}>
+  if (!open || typeof document === "undefined") return null;
+  // Render into <body> so menus and dialogs are never clipped by a page
+  // animation, a backdrop filter or a fixed player.
+  return createPortal(
+    <div className="fixed inset-0 z-[110] flex items-end justify-center p-3 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={title}>
       <div className="absolute inset-0 bg-black/70 backdrop-blur-[2px]" onClick={onClose} />
       <div
         ref={ref}
-        className="fade relative max-h-[86vh] w-full overflow-y-auto rounded-[8px] border border-white/10 bg-surface p-6 shadow-2xl"
+        className="fade relative max-h-[86dvh] w-full overflow-y-auto overscroll-contain rounded-[8px] border border-white/10 bg-surface p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl sm:p-6"
         style={{ maxWidth: width }}
       >
-        <div className="mb-5 flex items-start justify-between gap-4">
+        <div className="mb-4 flex items-start justify-between gap-4 sm:mb-5">
           <h3 className="text-[16px] font-semibold text-bone">{title}</h3>
           <button className="btn btn-ghost btn-icon btn-sm" onClick={onClose} aria-label="Close">
             <IconClose size={14} />
@@ -211,7 +215,8 @@ export function Modal({
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -229,12 +234,12 @@ export function Tabs({
   onChange: (key: string) => void;
 }) {
   return (
-    <div className="hide-scrollbar flex gap-6 overflow-x-auto border-b border-white/8">
+    <div className="hide-scrollbar flex flex-wrap gap-x-5 border-b border-white/8 sm:gap-x-6">
       {tabs.map((tab) => (
         <button
           key={tab.key}
           onClick={() => onChange(tab.key)}
-          className={`relative shrink-0 pb-3 pt-1 text-[12px] font-semibold uppercase tracking-[0.12em] transition-colors ${
+          className={`relative shrink-0 whitespace-nowrap pb-3 pt-1 text-[11px] font-semibold uppercase tracking-[0.1em] transition-colors sm:text-[12px] sm:tracking-[0.12em] ${
             value === tab.key ? "text-bone" : "text-muted hover:text-bone/80"
           }`}
         >

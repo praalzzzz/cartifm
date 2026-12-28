@@ -11,6 +11,7 @@ export async function GET() {
         id: user.id,
         username: user.username,
         displayName: user.display_name,
+        bio: user.bio,
         role: user.role,
         avatar: user.avatar_path,
         email: user.email,

@@ -58,6 +58,7 @@ export default function SettingsPage() {
   useEffect(() => {
     if (!me) return;
     setDisplayName(me.displayName ?? me.username);
+    setBio(me.bio ?? "");
     setPrivacy(me.privacy ?? {});
   }, [me]);
 
@@ -334,23 +335,19 @@ export default function SettingsPage() {
                   </p>
                 </div>
                 {me ? (
-                  <button
-                    role="switch"
-                    aria-checked={Boolean(privacy.discordRpc)}
-                    onClick={async () => {
-                      const next = { ...privacy, discordRpc: !privacy.discordRpc };
+                  <Toggle
+                    checked={Boolean(privacy.discordRpc)}
+                    label=""
+                    onChange={async (v) => {
+                      const next = { ...privacy, discordRpc: v };
                       setPrivacy(next);
                       const done = await apiSafe("/api/auth/profile", { method: "PATCH", json: { privacy: next } });
                       if (done) {
-                        toast(next.discordRpc ? "Discord Rich Presence enabled." : "Discord Rich Presence disabled.", "success");
+                        toast(v ? "Discord Rich Presence enabled." : "Discord Rich Presence disabled.", "success");
                         void refresh();
                       }
                     }}
-                    className={`relative h-[18px] w-[32px] rounded-full transition-colors ${privacy.discordRpc ? "bg-accent" : "bg-white/15"}`}
-                    aria-label="Enable Discord Rich Presence"
-                  >
-                    <span className={`absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white transition-transform ${privacy.discordRpc ? "translate-x-[16px]" : "translate-x-[2px]"}`} />
-                  </button>
+                  />
                 ) : (
                   <Link href="/login" className="btn btn-sm">
                     Sign in to enable

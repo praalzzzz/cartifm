@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePlayer } from "@/components/providers";
 import { AudioPanel } from "@/components/player/AudioPanel";
 import { LyricsPanel } from "@/components/player/LyricsPanel";
@@ -37,9 +38,10 @@ export function FullPlayer() {
 
   useEffect(() => {
     if (!expanded) return;
+    const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = "";
+      document.body.style.overflow = previous;
     };
   }, [expanded]);
 
@@ -60,23 +62,26 @@ export function FullPlayer() {
     await player.playQueue(newQueue, player.index, player.contextLabel);
   };
 
-  return (
+  return createPortal(
     <div
-      className="fade fixed inset-0 z-[75] flex flex-col overflow-hidden bg-ink"
+      className="fade fixed inset-0 z-[75] flex h-[100dvh] w-full flex-col overflow-hidden bg-ink"
       style={{ ["--ambient" as string]: hexToRgb(accent) }}
-      onTouchStart={(e) => {
-        touchStart.current = e.touches[0].clientY;
-      }}
-      onTouchEnd={(e) => {
-        if (touchStart.current != null && e.changedTouches[0].clientY - touchStart.current > 90) setExpanded(false);
-        touchStart.current = null;
-      }}
     >
       <div className="player-ambient" />
       <div className="absolute inset-0 bg-ink/40" />
 
-      <div className="relative z-10 flex h-full flex-col">
-        <header className="flex h-[58px] shrink-0 items-center gap-3 px-4 md:px-8">
+      <div className="relative z-10 flex h-full min-h-0 flex-col">
+        <header
+          className="flex h-[58px] shrink-0 items-center gap-3 px-4 md:px-8"
+          onTouchStart={(e) => {
+            touchStart.current = e.touches[0].clientY;
+          }}
+          onTouchEnd={(e) => {
+            // Swipe down on the header only, so scrolling lyrics never closes the player.
+            if (touchStart.current != null && e.changedTouches[0].clientY - touchStart.current > 90) setExpanded(false);
+            touchStart.current = null;
+          }}
+        >
           <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setExpanded(false)} aria-label="Close player">
             <IconCollapse size={17} />
           </button>
@@ -113,8 +118,8 @@ export function FullPlayer() {
           </div>
         </header>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 pb-6 md:flex-row md:gap-10 md:overflow-hidden md:px-10 lg:px-16">
-          <div className={`flex flex-col items-center justify-center gap-6 md:w-[46%] ${panel ? "md:items-start" : "md:items-center"}`}>
+        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain px-4 pb-6 md:flex-row md:gap-10 md:overflow-hidden md:px-10 lg:px-16">
+          <div className={`${panel ? "hidden md:flex" : "flex"} flex-col items-center justify-center gap-6 md:w-[46%] ${panel ? "md:items-start" : "md:items-center"}`}>
             <Cover era={current.eraName} cover={current.cover} accent={current.accent} size="xl" className="shadow-[0_40px_80px_-40px_rgba(0,0,0,0.9)]" />
             <div className="w-full max-w-[420px]">
               <div className="flex items-start justify-between gap-3">
@@ -234,9 +239,9 @@ export function FullPlayer() {
             </div>
           </div>
 
-          <div className={`min-h-0 flex-1 ${panel ? "flex flex-col" : "hidden md:flex md:flex-col"}`}>
+          <div className={`${panel ? "flex min-h-0 flex-1 flex-col pb-[env(safe-area-inset-bottom)]" : "hidden min-h-0 flex-1 md:flex md:flex-col"}`}>
             {panel ? (
-              <div className="flex h-full min-h-0 flex-col rounded-[6px] border border-white/8 bg-coal/60 backdrop-blur-xl">
+              <div className="flex min-h-0 flex-1 flex-col rounded-[6px] border border-white/8 bg-coal/60 backdrop-blur-xl">
                 <div className="flex shrink-0 items-center gap-1 border-b border-white/8 px-3 py-2">
                   {(
                     [
@@ -273,7 +278,8 @@ export function FullPlayer() {
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

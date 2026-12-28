@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth, usePlayer, useToast } from "@/components/providers";
-import { apiSafe } from "@/lib/client/api";
+import { api, apiSafe } from "@/lib/client/api";
 import { useFetch, useLocalStorage } from "@/lib/client/hooks";
 import type { Track } from "@/lib/types";
 import { Cover, EmptyState, Skeleton, Tag, formatDuration, useDebounced } from "@/components/ui/primitives";
@@ -64,6 +64,11 @@ export default function JamRoomPage() {
   const isHost = Boolean((hostToken && room?.id === hostToken) || (me && room?.host_id === me.id));
   const syncingRef = useRef(false);
   const wsRef = useRef<WebSocket | null>(null);
+  const playerRef = useRef(player);
+  playerRef.current = player;
+  const isHostRef = useRef(false);
+  isHostRef.current = isHost;
+  const followRef = useRef<(next: JamRoom) => Promise<void>>(async () => undefined);
   const roomName = me?.displayName || me?.username || guestName || "Guest";
 
   const load = useCallback(async () => {
@@ -109,7 +114,7 @@ export default function JamRoomPage() {
         if (message.type === "state" && message.room) {
           const next = message.room;
           setRoom((prev) => (prev ? { ...prev, ...next, track: next.track ?? prev.track } : next));
-          void followHost(next);
+          void followRef.current(next);
         }
         if (message.type === "presence" && message.participants) {
           setRoom((prev) => (prev ? { ...prev, participants: message.participants! } : prev));
@@ -129,32 +134,53 @@ export default function JamRoomPage() {
   }, [code, participantId, roomName]);
 
   const followHost = async (next: JamRoom) => {
-    if (isHost || !next.track || !next.state) return;
+    const p = playerRef.current;
+    if (isHostRef.current || !next.track || !next.state) return;
     if (syncingRef.current) return;
     syncingRef.current = true;
     try {
       const target = next.state.trackId;
-      if (target && player.current?.id !== target) {
+      if (target && p.current?.id !== target) {
         const track = next.track;
-        await player.playQueue([track], 0, `Jam ${code}`);
+        await p.playQueue([track], 0, `Jam ${code}`);
         const drift = (next.state.positionMs ?? 0) / 1000;
-        if (drift > 0.5) player.seek(drift);
-        if (!next.state.playing) player.seek(drift);
+        if (drift > 0.5) p.seek(drift);
+        if (!next.state.playing) p.seek(drift);
       } else {
         const expected = (next.state.positionMs ?? 0) / 1000 + (next.state.playing ? (Date.now() - next.state.updatedAt) / 1000 : 0);
-        if (Math.abs(player.position - expected) > 2.5) player.seek(Math.max(0, expected));
-        if (next.state.playing && !player.playing) await player.toggle();
-        if (!next.state.playing && player.playing) await player.toggle();
+        if (Math.abs(p.position - expected) > 2.5) p.seek(Math.max(0, expected));
+        if (next.state.playing && !p.playing) await p.toggle();
+        if (!next.state.playing && p.playing) await p.toggle();
       }
     } finally {
       syncingRef.current = false;
     }
   };
+  followRef.current = followHost;
+
+  /* Poll the room as a fallback. WebSockets do not work on Vercel, so guests
+     still need the room state when the socket cannot connect. */
+  useEffect(() => {
+    let stopped = false;
+    const tick = async () => {
+      const res = await apiSafe<{ room: JamRoom }>(`/api/jam/rooms/${code}`);
+      if (stopped || !res?.room) return;
+      const next = res.room;
+      setRoom((prev) => (prev ? { ...prev, ...next, track: next.track ?? prev.track } : next));
+      void followRef.current(next);
+    };
+    const interval = setInterval(() => void tick(), 2500);
+    return () => {
+      stopped = true;
+      clearInterval(interval);
+    };
+  }, [code]);
 
   /* host publishes its playback state */
   useEffect(() => {
     if (!isHost || !room) return;
     const send = async () => {
+      const p = playerRef.current;
       await apiSafe(`/api/jam/rooms/${code}`, {
         method: "POST",
         json: {
@@ -162,24 +188,28 @@ export default function JamRoomPage() {
           hostToken,
           participantId,
           name: roomName,
-          playing: player.playing,
-          trackId: player.current?.id ?? room.state.trackId,
-          positionMs: Math.round(player.position * 1000),
+          playing: p.playing,
+          trackId: p.current?.id ?? null,
+          positionMs: Math.round(p.position * 1000),
         },
       });
     };
-    const interval = setInterval(() => void send(), 4000);
+    const interval = setInterval(() => void send(), 3500);
     void send();
     return () => clearInterval(interval);
-  }, [isHost, room, player.playing, player.current?.id, player.position, code, participantId, roomName, hostToken]);
+    // Only the room identity is in the deps: the send function reads live
+    // player values through a ref, so position updates do not flood the API.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isHost, Boolean(room), code, participantId, roomName, hostToken]);
 
   const action = async (payload: Record<string, unknown>) => {
-    const res = await apiSafe<{ error?: string }>(`/api/jam/rooms/${code}`, {
-      method: "POST",
-      json: { participantId, name: roomName, hostToken, ...payload },
-    });
-    if (!res) {
-      toast("That action is not allowed in this Jam.", "error");
+    try {
+      await api(`/api/jam/rooms/${code}`, {
+        method: "POST",
+        json: { participantId, name: roomName, hostToken, ...payload },
+      });
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "That action is not allowed in this Jam.", "error");
       return;
     }
     await load();

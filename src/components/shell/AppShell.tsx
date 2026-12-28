@@ -184,7 +184,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <IconChevronRight size={16} />
               </button>
             </div>
-            <Link href="/search" className="ml-1 flex h-8 flex-1 items-center gap-2 rounded-[4px] border border-white/8 bg-surface px-3 text-[12px] text-faint transition-colors hover:border-white/15 hover:text-muted md:max-w-[380px]">
+            <Link href="/search" className="ml-1 hidden h-8 flex-1 items-center gap-2 rounded-[4px] border border-white/8 bg-surface px-3 text-[12px] text-faint transition-colors hover:border-white/15 hover:text-muted md:flex md:max-w-[380px]">
               <IconSearch size={14} />
               <span>Search songs, eras, tags…</span>
               <kbd className="ml-auto hidden rounded border border-white/10 px-1.5 py-0.5 text-[9px] text-faint md:block">/</kbd>
@@ -232,7 +232,7 @@ function AuthButtons() {
   return (
     <div className="flex items-center gap-1.5">
       <Link href="/login" className="btn btn-ghost btn-sm">Sign in</Link>
-      <Link href="/register" className="btn btn-primary btn-sm">Create account</Link>
+      <Link href="/register" className="btn btn-primary btn-sm max-sm:!hidden">Create account</Link>
     </div>
   );
 }

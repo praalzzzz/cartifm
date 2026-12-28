@@ -188,7 +188,7 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
       className="flex items-center gap-2 text-[11.5px] text-muted hover:text-bone"
     >
       <span className={`relative h-[16px] w-[28px] rounded-full transition-colors ${checked ? "bg-accent" : "bg-white/15"}`}>
-        <span className={`absolute top-[2px] h-[12px] w-[12px] rounded-full bg-white transition-transform ${checked ? "translate-x-[14px]" : "translate-x-[2px]"}`} />
+        <span className={`absolute left-[2px] top-[2px] h-[12px] w-[12px] rounded-full bg-white transition-transform ${checked ? "translate-x-[12px]" : "translate-x-0"}`} />
       </span>
       {label}
     </button>

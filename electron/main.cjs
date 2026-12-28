@@ -254,7 +254,10 @@ async function start() {
   localUrl = `http://127.0.0.1:${port}`;
   const url = localUrl;
 
-  serverProcess = spawn(process.execPath, [path.join(root, "server.mjs")], {
+  // The packaged app uses the Next standalone entry (server.js). The custom
+  // server.mjs needs the source app folder, so it only works in development.
+  const serverEntry = fs.existsSync(path.join(root, "server.js")) ? "server.js" : "server.mjs";
+  serverProcess = spawn(process.execPath, [path.join(root, serverEntry)], {
     cwd: root,
     env: {
       ...process.env,

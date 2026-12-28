@@ -1,7 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useRef } from "react";
 import { usePlayer, useAuth } from "@/components/providers";
+import { apiSafe } from "@/lib/client/api";
+import type { Track } from "@/lib/types";
 import { useFetch } from "@/lib/client/hooks";
 import type { HomeData } from "@/lib/types";
 import { CompactTrackCard, EraCard, MixCard } from "@/components/cards";
@@ -14,6 +17,20 @@ export default function HomePage() {
   const { data, loading, error, reload } = useFetch<HomeData>("/api/home");
   const player = usePlayer();
   const { me } = useAuth();
+  const openedRef = useRef(false);
+
+  /* Open a shared link like /?track=743 and start that song. */
+  useEffect(() => {
+    if (openedRef.current) return;
+    openedRef.current = true;
+    const id = Number(new URLSearchParams(window.location.search).get("track"));
+    if (!Number.isFinite(id) || id <= 0) return;
+    window.history.replaceState({}, "", window.location.pathname);
+    void apiSafe<{ track: Track }>(`/api/tracks/${id}`).then((res) => {
+      if (res?.track) void player.playQueue([res.track], 0, "Shared link");
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (error && !data) return <HomeError onRetry={reload} />;
   if (loading || !data) return <HomeSkeleton />;

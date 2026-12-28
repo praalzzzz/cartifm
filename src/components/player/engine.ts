@@ -142,6 +142,8 @@ export class AudioEngine {
   private raf = 0;
   private lastTimeUpdate = 0;
   private rmsTimer = 0;
+  private waitingForAudio = false;
+  private loadTimer = 0;
 
   constructor(events: EngineEvents) {
     this.events = events;
@@ -181,10 +183,37 @@ export class AudioEngine {
       deck.duration = Number.isFinite(audio.duration) ? audio.duration : 0;
       this.emitState();
     });
+    const clearWaiting = () => {
+      this.waitingForAudio = false;
+      window.clearTimeout(this.loadTimer);
+    };
     audio.addEventListener("waiting", () => this.emitState(true));
-    audio.addEventListener("playing", () => this.emitState());
+    audio.addEventListener("playing", () => {
+      clearWaiting();
+      this.emitState();
+    });
+    audio.addEventListener("canplay", () => {
+      if (this.waitingForAudio) {
+        clearWaiting();
+        this.emitState();
+      }
+    });
+    audio.addEventListener("pause", () => {
+      clearWaiting();
+      this.emitState();
+    });
     audio.addEventListener("stalled", () => this.emitState(true));
     return deck;
+  }
+
+  /** Resume audio after the tab or app comes back from the background. */
+  async resumeContext() {
+    if (!this.ctx) return;
+    try {
+      if (this.ctx.state !== "running") await this.ctx.resume();
+    } catch {
+      /* ignore */
+    }
   }
 
   private ensureContext(): AudioContext {
@@ -347,7 +376,7 @@ export class AudioEngine {
       duration: Number.isFinite(deck.audio.duration) ? deck.audio.duration : deck.duration,
       buffered,
       deck: this.active,
-      loading: loading ?? deck.audio.readyState < 3,
+      loading: loading ?? this.waitingForAudio,
       error: null,
     });
   }
@@ -363,6 +392,15 @@ export class AudioEngine {
       this.events.onError("No playable source is available for this recording.", trackKey);
       return;
     }
+    this.waitingForAudio = true;
+    window.clearTimeout(this.loadTimer);
+    // Never leave the UI on a spinner forever if the source silently stalls.
+    this.loadTimer = window.setTimeout(() => {
+      if (this.waitingForAudio) {
+        this.waitingForAudio = false;
+        this.emitState();
+      }
+    }, 15_000);
     deck.audio.src = urls[0];
     deck.audio.playbackRate = this.settings.speed;
     deck.audio.preservesPitch = this.settings.pitchPreserve;
@@ -384,10 +422,15 @@ export class AudioEngine {
       try {
         await deck.audio.play();
       } catch {
-        this.events.onError("Playback was blocked by the browser. Press play again.", trackKey);
+        this.waitingForAudio = false;
+        window.clearTimeout(this.loadTimer);
+        this.events.onError("Playback was blocked. Press play again.", trackKey);
       }
+    } else {
+      this.waitingForAudio = false;
+      window.clearTimeout(this.loadTimer);
     }
-    this.emitState(true);
+    this.emitState();
   }
 
   async play() {
@@ -536,6 +579,7 @@ export class AudioEngine {
   destroy() {
     cancelAnimationFrame(this.raf);
     clearTimeout(this.rmsTimer);
+    window.clearTimeout(this.loadTimer);
     for (const deck of Object.values(this.decks)) {
       deck.audio.pause();
       deck.audio.src = "";

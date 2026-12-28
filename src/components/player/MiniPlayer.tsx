@@ -105,7 +105,7 @@ export function MiniPlayer() {
             >
               <IconHeart size={15} filled={player.isLiked(current.id)} />
             </button>
-            <button className="btn btn-ghost btn-icon btn-sm hidden md:inline-flex" onClick={() => player.setQueueOpen(!player.queueOpen)} aria-label="Queue">
+            <button className="btn btn-ghost btn-icon btn-sm max-md:!hidden" onClick={() => player.setQueueOpen(!player.queueOpen)} aria-label="Queue">
               <IconQueue size={15} />
             </button>
             <div className="hidden items-center gap-1.5 xl:flex">

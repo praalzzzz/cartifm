@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePlayer } from "@/components/providers";
 import { apiSafe } from "@/lib/client/api";
 import { EmptyState, Modal, Spinner, formatDuration } from "@/components/ui/primitives";
@@ -85,7 +86,12 @@ export function LyricsPanel({ trackId, onSeek, onCloseFull }: { trackId: number;
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = previous;
+    };
   }, [full, onCloseFull]);
 
   const lineText = (line: LyricLine) => {
@@ -111,7 +117,7 @@ export function LyricsPanel({ trackId, onSeek, onCloseFull }: { trackId: number;
   };
 
   const body = (
-    <div ref={containerRef} className={`space-y-3 ${full ? "lyric-full text-[26px] leading-[1.35] md:text-[34px]" : "text-[15px] leading-[1.6]"}`}>
+    <div ref={containerRef} className={`space-y-3 ${full ? "lyric-full text-[22px] leading-[1.4] sm:text-[28px] md:text-[34px]" : "text-[15px] leading-[1.6]"}`}>
       {lines.map((line, i) => {
         const isActive = i === activeIndex;
         const isPast = activeIndex >= 0 && i < activeIndex;
@@ -185,27 +191,30 @@ export function LyricsPanel({ trackId, onSeek, onCloseFull }: { trackId: number;
         </>
       )}
 
-      {full ? (
-        <div className="lyrics-fullscreen fixed inset-0 z-[95] flex flex-col backdrop-blur-2xl">
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-black/40 to-black/80" />
-          <div className="relative z-10 flex h-14 shrink-0 items-center justify-between px-5">
-            <div className="min-w-0">
-              <span className="eyebrow">Lyrics</span>
-              <p className="truncate text-[12px] text-muted">
-                {current?.title} {synced ? "· synced" : ""}
-              </p>
-            </div>
-            <button className="btn btn-ghost btn-sm btn-icon" onClick={() => setFull(false)} aria-label="Close full screen lyrics">
-              <IconClose size={16} />
-            </button>
-          </div>
-          <div className="relative z-10 flex-1 overflow-y-auto px-5 pb-24 pt-10">
-            <div className="mx-auto max-w-[860px]">
-              {lines.length ? body : <p className="text-center text-[15px] text-muted">No lyrics yet.</p>}
-            </div>
-          </div>
-        </div>
-      ) : null}
+      {full && typeof document !== "undefined"
+        ? createPortal(
+            <div className="lyrics-fullscreen fixed inset-0 z-[100] flex h-[100dvh] w-full flex-col overflow-hidden">
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-black/40 to-black/80" />
+              <div className="relative z-10 flex h-14 shrink-0 items-center justify-between px-5 pt-[env(safe-area-inset-top)]">
+                <div className="min-w-0">
+                  <span className="eyebrow">Lyrics</span>
+                  <p className="truncate text-[12px] text-muted">
+                    {current?.title} {synced ? "· synced" : ""}
+                  </p>
+                </div>
+                <button className="btn btn-ghost btn-sm btn-icon" onClick={() => setFull(false)} aria-label="Close full screen lyrics">
+                  <IconClose size={16} />
+                </button>
+              </div>
+              <div className="relative z-10 min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-10">
+                <div className="mx-auto max-w-[860px]">
+                  {lines.length ? body : <p className="text-center text-[15px] text-muted">No lyrics yet.</p>}
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
 
       <FindLyricsModal
         open={panel === "find"}
@@ -230,6 +239,7 @@ export function LyricsPanel({ trackId, onSeek, onCloseFull }: { trackId: number;
         songId={trackId}
         hasLyrics={lines.length > 0}
         onDone={() => reload()}
+        onFindLyrics={() => setPanel("find")}
       />
     </div>
   );
@@ -462,12 +472,14 @@ function AutoSyncModal({
   songId,
   hasLyrics,
   onDone,
+  onFindLyrics,
 }: {
   open: boolean;
   onClose: () => void;
   songId: number;
   hasLyrics: boolean;
   onDone: () => void;
+  onFindLyrics?: () => void;
 }) {
   const [engine, setEngine] = useState<{ reachable: boolean; url: string; gpu?: string } | null>(null);
   const [checking, setChecking] = useState(false);
@@ -540,8 +552,21 @@ function AutoSyncModal({
           </div>
         ) : (
           <div className="rounded-[5px] border border-accent/30 bg-accent/8 p-3 text-[11.5px] leading-relaxed text-accent-soft">
-            Lumina Sync is not running at {engine?.url ?? "http://127.0.0.1:8000"}. Start it from the Start Menu (or run{" "}
-            <code className="rounded bg-black/30 px-1">start.bat</code> in E:\LyricsSync), keep its window open, then press Check again.
+            <p>
+              Lumina Sync is not running at {engine?.url ?? "http://127.0.0.1:8000"}. Start it from the Start Menu (or run{" "}
+              <code className="rounded bg-black/30 px-1">start.bat</code> in E:\LyricsSync), keep its window open, then press Check again.
+            </p>
+            {onFindLyrics ? (
+              <button
+                className="btn btn-sm mt-2"
+                onClick={() => {
+                  onClose();
+                  onFindLyrics();
+                }}
+              >
+                Find synced lyrics online instead (LRCLIB)
+              </button>
+            ) : null}
           </div>
         )}
 
