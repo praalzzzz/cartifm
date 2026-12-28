@@ -45,7 +45,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
 
     if (!tracks.length) return fail(409, "This era has no downloadable recordings yet.");
 
-    const cover = readCover(era.cover_path);
+    const origin = url.origin;
+    const cover = await readCover(era.cover_path, origin);
     const metadata = {
       era: { name: eraName, slug: era.slug, period: era.period_start ? `${era.period_start}${era.period_end && era.period_end !== era.period_start ? `–${era.period_end}` : ""}` : null, description: era.description },
       exportedAt: new Date().toISOString(),
@@ -81,7 +82,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
         const lyrics: LyricsRecord | null = lyricsFormat ? getLyricsFor(track.id) : null;
         const fetched = await fetchTrackAudio(playable);
         if (!fetched) continue;
-        const coverForTrack = readCover(track.cover) ?? cover;
+        const coverForTrack = (await readCover(track.cover, origin)) ?? cover;
         const tagged = addId3Tag(fetched.data, {
           title: track.title,
           artist: track.artist || "Playboi Carti",

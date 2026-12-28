@@ -737,6 +737,172 @@ input[type="checkbox"] {
   will-change: transform, opacity;
 }
 
+/* ----------------------------------------------------------------------- */
+/* Feel: grain, press feedback, glow, entrance motion                      */
+/* ----------------------------------------------------------------------- */
+
+/* Light film grain keeps big dark areas from looking flat. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.028;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+}
+
+body {
+  transition: background 420ms ease, color 420ms ease;
+}
+
+/* The desktop app hides the OS title bar; the header becomes the drag area. */
+[data-electron] .app-header {
+  -webkit-app-region: drag;
+  padding-right: 150px;
+}
+[data-electron] .app-header a,
+[data-electron] .app-header button,
+[data-electron] .app-header input {
+  -webkit-app-region: no-drag;
+}
+
+.btn-primary {
+  box-shadow: 0 8px 22px -14px rgba(232, 69, 44, 0.95);
+}
+.btn-primary:hover:not(:disabled) {
+  box-shadow: 0 12px 28px -12px rgba(232, 69, 44, 1);
+}
+
+.chip {
+  transition: color 140ms, border-color 140ms, background 140ms, transform 180ms var(--ease-out-quint);
+}
+.chip:hover {
+  transform: translateY(-1px);
+}
+.chip:active {
+  transform: scale(0.97);
+}
+
+/* Sliding accent bar on the active sidebar item. */
+.nav-indicator {
+  animation: indicatorIn 280ms var(--ease-out-quint) both;
+  box-shadow: 0 0 10px rgb(var(--ambient) / 0.8);
+}
+@keyframes indicatorIn {
+  from {
+    transform: scaleY(0.2);
+    opacity: 0;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+.nav-item:active {
+  transform: scale(0.98);
+}
+
+/* Light sweep over cover art on card hover. */
+.tile .cover-art::before,
+.group .cover-art::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 32%, rgba(255, 255, 255, 0.16) 50%, transparent 68%);
+  transform: translateX(-130%);
+  transition: transform 720ms var(--ease-out-quint);
+}
+.tile:hover .cover-art::before,
+.group:hover .cover-art::before {
+  transform: translateX(130%);
+}
+
+.progress-fill {
+  box-shadow: 0 0 10px rgb(var(--ambient) / 0.55);
+}
+
+/* Player entrances. */
+@keyframes playerIn {
+  from {
+    opacity: 0;
+    transform: translateY(22px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.player-in {
+  animation: playerIn 360ms var(--ease-out-quint) both;
+}
+@keyframes miniRise {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.mini-rise {
+  animation: miniRise 400ms var(--ease-out-quint) both;
+}
+
+/* Play button breathes a little while a song plays. */
+@keyframes fabBreath {
+  0%,
+  100% {
+    box-shadow: 0 8px 24px -12px rgba(232, 69, 44, 0.9);
+  }
+  50% {
+    box-shadow: 0 10px 34px -8px rgba(232, 69, 44, 0.95);
+  }
+}
+.play-fab.playing {
+  animation: fabBreath 2.4s ease-in-out infinite;
+}
+
+/* Modal content glides up a touch more than the plain fade. */
+[role="dialog"] > .fade {
+  animation: dialogIn 280ms var(--ease-out-quint) both;
+}
+@keyframes dialogIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Small uplifts for clickable rows. */
+.row-hover {
+  transition: background 140ms ease, transform 200ms var(--ease-out-quint);
+}
+.row-hover:hover {
+  transform: translateX(2px);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mini-rise,
+  .player-in,
+  .play-fab.playing,
+  .nav-indicator {
+    animation: none !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

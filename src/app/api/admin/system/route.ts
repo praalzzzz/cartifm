@@ -121,7 +121,7 @@ export async function POST(request: Request) {
     if (action === "lyrics-save") {
       if (!can("lyrics.manage")) return fail(403, "Your role cannot edit lyrics.");
       const songId = Number(data.songId);
-      const text = str(data.text, 30000);
+      const text = str(data.text, 400000);
       if (!songId) return fail(400, "Song is required.");
       const parsed = parseLyricsText(text);
       const lines = parsed.lines.filter((line) => line.text.trim().length > 0);

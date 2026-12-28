@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { HttpError } from "./auth";
+import { syncDbIn, syncDbOut, withDbLock } from "./db";
 
 export function ok<T>(data: T, init?: ResponseInit) {
   return NextResponse.json(data, init);
@@ -10,13 +11,19 @@ export function fail(status: number, error: string) {
 }
 
 export async function handler(fn: () => Promise<Response>): Promise<Response> {
-  try {
-    return await fn();
-  } catch (error) {
-    if (error instanceof HttpError) return fail(error.status, error.message);
-    console.error("[api]", error);
-    return fail(500, "Something went wrong on the server.");
-  }
+  // One request at a time per instance keeps the database snapshot consistent.
+  return withDbLock(async () => {
+    try {
+      await syncDbIn();
+      return await fn();
+    } catch (error) {
+      if (error instanceof HttpError) return fail(error.status, error.message);
+      console.error("[api]", error);
+      return fail(500, "Something went wrong on the server.");
+    } finally {
+      await syncDbOut();
+    }
+  });
 }
 
 export async function body<T = Record<string, unknown>>(request: Request): Promise<T> {

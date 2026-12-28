@@ -144,6 +144,7 @@ export class AudioEngine {
   private rmsTimer = 0;
   private waitingForAudio = false;
   private loadTimer = 0;
+  private blocked = false;
 
   constructor(events: EngineEvents) {
     this.events = events;
@@ -383,8 +384,11 @@ export class AudioEngine {
 
   async load(urls: string[], trackKey: string, autoplay: boolean, startAt = 0) {
     const ctx = this.ensureContext();
-    if (ctx.state === "suspended") await ctx.resume();
+    // Resume in parallel. Do not await it before play(): on iOS and Safari an
+    // awaited call can use up the tap that allowed audio in the first place.
+    const resume = ctx.state === "suspended" ? ctx.resume().catch(() => undefined) : Promise.resolve();
     const deck = this.decks[this.active];
+    this.blocked = false;
     deck.urls = urls;
     deck.urlIndex = 0;
     deck.trackKey = trackKey;
@@ -421,27 +425,62 @@ export class AudioEngine {
     if (autoplay) {
       try {
         await deck.audio.play();
+        this.blocked = false;
       } catch {
         this.waitingForAudio = false;
         window.clearTimeout(this.loadTimer);
-        this.events.onError("Playback was blocked. Press play again.", trackKey);
+        this.blocked = true;
+        this.events.onError("Tap play to start this song.", trackKey);
       }
     } else {
       this.waitingForAudio = false;
       window.clearTimeout(this.loadTimer);
     }
+    await resume;
     this.emitState();
   }
 
   async play() {
     const ctx = this.ensureContext();
-    if (ctx.state === "suspended") await ctx.resume();
+    const resume = ctx.state === "suspended" ? ctx.resume().catch(() => undefined) : Promise.resolve();
     try {
       await this.decks[this.active].audio.play();
+      this.blocked = false;
     } catch {
-      this.events.onError("Playback was blocked by the browser.", this.decks[this.active].trackKey);
+      this.blocked = true;
+      this.events.onError("Tap play to start this song.", this.decks[this.active].trackKey);
     }
+    await resume;
     this.emitState();
+  }
+
+  /**
+   * Try a blocked play again. Called on the next tap or key press, which is the
+   * gesture the browser wants. Returns true when the song starts.
+   */
+  async retryIfBlocked(): Promise<boolean> {
+    if (!this.blocked) return false;
+    const deck = this.decks[this.active];
+    if (!deck.trackKey) return false;
+    if (this.ctx && this.ctx.state === "suspended") {
+      try {
+        await this.ctx.resume();
+      } catch {
+        /* ignore */
+      }
+    }
+    try {
+      await deck.audio.play();
+      this.blocked = false;
+      this.emitState();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  isBlocked() {
+    return this.blocked;
   }
 
   pause() {

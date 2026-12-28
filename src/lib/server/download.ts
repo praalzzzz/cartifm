@@ -211,16 +211,49 @@ export async function fetchTrackAudio(playable: PlayableTrack): Promise<FetchedA
   return null;
 }
 
-/** Reads a cover from public/ so it can be embedded in tags and ZIP archives. */
-export function readCover(webPath: string | null | undefined): { mime: string; data: Buffer } | null {
-  if (!webPath || !webPath.startsWith("/")) return null;
+/**
+ * Reads a cover so it can be embedded in tags and ZIP archives. Serverless
+ * functions do not ship the public folder, so a missing local file is fetched
+ * from the website itself.
+ */
+export async function readCover(
+  webPath: string | null | undefined,
+  baseUrl?: string,
+): Promise<{ mime: string; data: Buffer } | null> {
+  if (!webPath) return null;
+  if (/^data:image\//i.test(webPath)) {
+    const match = webPath.match(/^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i);
+    if (!match) return null;
+    try {
+      const data = Buffer.from(match[2], "base64");
+      if (data.length > 1_500_000) return null;
+      return { mime: match[1].toLowerCase(), data };
+    } catch {
+      return null;
+    }
+  }
+  if (!/^(\/|https?:\/\/)/i.test(webPath)) return null;
+  const mimeOf = (type: string, target: string) =>
+    /png/i.test(type) || /\.png$/i.test(target) ? "image/png" : /webp/i.test(type) || /\.webp$/i.test(target) ? "image/webp" : "image/jpeg";
   try {
-    const file = path.join(process.cwd(), "public", webPath.replace(/^\/+/, ""));
-    if (!fs.existsSync(file)) return null;
-    const data = fs.readFileSync(file);
-    const mime = /\.png$/i.test(file) ? "image/png" : "image/jpeg";
-    if (data.length > 1_500_000) return null;
-    return { mime, data };
+    const file = path.join(process.cwd(), "public", webPath.replace(/^\/+/, "").split("?")[0]);
+    if (webPath.startsWith("/") && fs.existsSync(file)) {
+      const data = fs.readFileSync(file);
+      if (data.length > 1_500_000) return null;
+      return { mime: mimeOf("", file), data };
+    }
+  } catch {
+    /* not on disk in this deployment */
+  }
+  try {
+    const url = /^https?:\/\//i.test(webPath)
+      ? webPath
+      : `${(baseUrl || process.env.NEXT_PUBLIC_APP_URL || "https://cartifm.vercel.app").replace(/\/+$/, "")}${webPath}`;
+    const res = await fetch(url, { headers: { "user-agent": "CartiFM/1.0" }, signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return null;
+    const data = Buffer.from(await res.arrayBuffer());
+    if (!data.length || data.length > 1_500_000) return null;
+    return { mime: mimeOf(res.headers.get("content-type") ?? "", url), data };
   } catch {
     return null;
   }

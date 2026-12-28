@@ -98,12 +98,120 @@ function parseEnhancedWords(text: string, lineStart: number, nextLineStart: numb
   return { text: words.map((w) => w.text).join(" "), words };
 }
 
+/* -------------------------------- TTML ---------------------------------- */
+
+function parseTtmlTime(value: string | undefined): number | null {
+  if (!value) return null;
+  const raw = value.trim().toLowerCase();
+  if (!raw) return null;
+  const unit = raw.match(/^([\d.]+)(ms|s|m|h)$/);
+  if (unit) {
+    const n = Number(unit[1]);
+    if (!Number.isFinite(n)) return null;
+    return unit[2] === "ms" ? n / 1000 : unit[2] === "m" ? n * 60 : unit[2] === "h" ? n * 3600 : n;
+  }
+  const parts = raw.split(":");
+  if (parts.some((part) => part === "" || !Number.isFinite(Number(part)))) return null;
+  const nums = parts.map(Number);
+  if (nums.length === 3) return nums[0] * 3600 + nums[1] * 60 + nums[2];
+  if (nums.length === 2) return nums[0] * 60 + nums[1];
+  if (nums.length === 1) return nums[0];
+  return null;
+}
+
+function xmlDecode(value: string): string {
+  return value
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec: string) => String.fromCodePoint(Number(dec)))
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+}
+
+function attr(attrs: string, name: string): string | undefined {
+  const match = attrs.match(new RegExp(`(?:^|\\s)${name}\\s*=\\s*("([^"]*)"|'([^']*)')`, "i"));
+  return match ? xmlDecode(match[2] ?? match[3] ?? "") : undefined;
+}
+
+function stripTags(value: string): string {
+  return xmlDecode(value.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, " "))
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /**
- * Parses LRC (plain or enhanced word timing), simple `.lrc` without timestamps
+ * Parses Apple Music TTML (word-by-word or line timing). Spans inside a <p>
+ * become word timings, so imported TTML keeps its word-by-word timing.
+ */
+export function parseTtml(text: string): { lines: LyricLine[]; synced: boolean; wordTimed: boolean } {
+  const clean = text.replace(/^\uFEFF/, "");
+  const paragraphs = [...clean.matchAll(/<p\b([^>]*)>([\s\S]*?)<\/p>/gi)];
+  const lines: LyricLine[] = [];
+  let wordTimed = false;
+  let sawTiming = false;
+
+  for (const match of paragraphs) {
+    const attrs = match[1] ?? "";
+    const inner = match[2] ?? "";
+    const begin = parseTtmlTime(attr(attrs, "begin"));
+    const end = parseTtmlTime(attr(attrs, "end"));
+    if (begin != null || end != null) sawTiming = true;
+    const spans = [...inner.matchAll(/<span\b([^>]*)>([\s\S]*?)<\/span>/gi)];
+    const words: LyricWord[] = [];
+    if (spans.length) {
+      for (const span of spans) {
+        const t = parseTtmlTime(attr(span[1] ?? "", "begin"));
+        const e = parseTtmlTime(attr(span[1] ?? "", "end"));
+        const word = stripTags(span[2] ?? "");
+        if (!word) continue;
+        if (t == null && e == null) continue;
+        words.push({ t: t ?? e ?? 0, e: e ?? undefined, text: word });
+      }
+    }
+    const plain = stripTags(inner);
+    if (!plain && !words.length) continue;
+    if (words.length) {
+      wordTimed = true;
+      let prev = begin ?? words[0].t;
+      for (let i = 0; i < words.length; i++) {
+        const next = i + 1 < words.length ? Math.max(words[i + 1].t, words[i].t + 0.01) : undefined;
+        if (words[i].e == null) words[i].e = next ?? end ?? Math.max(words[i].t + 0.3, words[i].t + words[i].text.length * 0.09);
+        if (!Number.isFinite(words[i].t)) words[i].t = prev;
+        prev = words[i].t;
+      }
+    }
+    const lineStart = begin ?? (words.length ? words[0].t : null);
+    if (lineStart == null && !plain) continue;
+    lines.push({
+      t: lineStart,
+      e: end ?? (words.length ? words[words.length - 1].e ?? null : null),
+      text: plain || words.map((w) => w.text).join(" "),
+      ...(words.length ? { words } : {}),
+    });
+  }
+
+  if (!lines.length) {
+    // TTML without <p> tags: treat the text as plain lyrics.
+    const plain = stripTags(clean.replace(/<head>[\s\S]*?<\/head>/gi, ""));
+    return { lines: plain.split(/\n+/).map((line) => ({ t: null, text: line.trim() })).filter((line) => line.text), synced: false, wordTimed: false };
+  }
+  lines.sort((a, b) => (a.t ?? Infinity) - (b.t ?? Infinity));
+  return { lines, synced: sawTiming || lines.some((line) => line.t != null), wordTimed };
+}
+
+/**
+ * Parses TTML, LRC (plain or enhanced word timing), `.lrc` without timestamps
  * and pasted plain text. Multiple time tags on one line expand to repetitions.
  */
 export function parseLyricsText(text: string): { lines: LyricLine[]; synced: boolean; wordTimed: boolean } {
-  const raw = text.replace(/^\uFEFF/, "").split(/\r?\n/);
+  const clean = text.replace(/^\uFEFF/, "");
+  if (/<tt[\s>]/i.test(clean) || /<\?xml[\s\S]*<tt\b/i.test(clean)) {
+    const ttml = parseTtml(clean);
+    if (ttml.lines.length) return ttml;
+  }
+  const raw = clean.split(/\r?\n/);
   const timed: { t: number; body: string }[] = [];
   const untimed: string[] = [];
   let sawTimed = false;

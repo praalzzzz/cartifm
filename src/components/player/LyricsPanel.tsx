@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { usePlayer } from "@/components/providers";
 import { apiSafe } from "@/lib/client/api";
 import { EmptyState, Modal, Spinner, formatDuration } from "@/components/ui/primitives";
-import { IconCheck, IconClose, IconLyrics, IconSearch, IconSpark, IconUpload } from "@/components/ui/icons";
+import { IconCheck, IconClose, IconLyrics, IconSearch, IconUpload } from "@/components/ui/icons";
 
 interface LyricLine {
   t: number | null;
@@ -28,19 +28,7 @@ interface SearchResult {
   instrumental: boolean;
 }
 
-interface SyncJob {
-  id: string;
-  status: "running" | "done" | "error";
-  stage: string;
-  message: string;
-  progress: number;
-  error?: string;
-  synced?: boolean;
-  applied?: "published" | "pending";
-  lines?: number;
-}
-
-type Panel = "find" | "submit" | "sync" | null;
+type Panel = "find" | "submit" | null;
 
 export function LyricsPanel({ trackId, onSeek, onCloseFull }: { trackId: number; onSeek: (t: number) => void; onCloseFull?: () => void }) {
   const { position, current } = usePlayer();
@@ -150,9 +138,6 @@ export function LyricsPanel({ trackId, onSeek, onCloseFull }: { trackId: number;
         <button className="btn btn-ghost btn-sm" onClick={() => setPanel("submit")}>
           <IconLyrics size={12} /> Add lyrics
         </button>
-        <button className="btn btn-ghost btn-sm" onClick={() => setPanel("sync")}>
-          <IconSpark size={12} /> AI sync
-        </button>
         <button className="btn btn-ghost btn-sm" onClick={() => setFull(true)}>
           Full screen
         </button>
@@ -172,7 +157,7 @@ export function LyricsPanel({ trackId, onSeek, onCloseFull }: { trackId: number;
         <div className="space-y-3">
           <EmptyState
             title="No lyrics for this recording yet"
-            body="Search LRCLIB, paste synced LRC lyrics for admin approval, or run AI sync with Lumina Sync on your PC to time the lyrics word by word."
+            body="Search LRCLIB, or add word-by-word TTML, synced LRC or plain lyrics for admin approval."
           />
           <div className="flex flex-wrap gap-2">
             <button className="btn btn-primary btn-sm" onClick={() => setPanel("find")}>
@@ -232,14 +217,6 @@ export function LyricsPanel({ trackId, onSeek, onCloseFull }: { trackId: number;
         songId={trackId}
         hasLyrics={lines.length > 0}
         onSubmitted={() => setPanel(null)}
-      />
-      <AutoSyncModal
-        open={panel === "sync"}
-        onClose={() => setPanel(null)}
-        songId={trackId}
-        hasLyrics={lines.length > 0}
-        onDone={() => reload()}
-        onFindLyrics={() => setPanel("find")}
       />
     </div>
   );
@@ -423,21 +400,23 @@ function SubmitLyricsModal({
     <Modal open={open} onClose={onClose} title={hasLyrics ? "Submit synced lyrics" : "Add community lyrics"} width="620px">
       <div className="pop space-y-3">
         <p className="text-[11.5px] leading-relaxed text-muted">
-          Paste plain lyrics or LRC with timestamps. Word-level timing is supported with enhanced LRC:{" "}
+          Paste plain lyrics, LRC with timestamps, or TTML (Apple Music word-by-word timing). TTML keeps every word time. Enhanced LRC also works:{" "}
           <code className="rounded bg-white/5 px-1 text-[10.5px] text-bone">[00:12.34] &lt;00:12.34&gt;word &lt;00:12.80&gt;next</code>. Load a file or type
           below. An admin or moderator reviews every submission before it is published.
         </p>
         <label className="btn btn-sm cursor-pointer">
-          <IconUpload size={12} /> Load .lrc / .txt file
+          <IconUpload size={12} /> Load .ttml / .lrc / .txt file
           <input
             type="file"
-            accept=".lrc,.txt,text/plain"
+            accept=".ttml,.xml,.lrc,.txt,text/plain,application/ttml+xml"
             className="hidden"
             onChange={async (e) => {
               const file = e.target.files?.[0];
               if (!file) return;
               const content = await file.text();
-              setText(content.slice(0, 40000));
+              const isTtml = /\.(ttml|xml)$/i.test(file.name) || /<tt[\s>]/i.test(content.slice(0, 4000));
+              setText(content.slice(isTtml ? 0 : 0, 400000));
+              if (isTtml) setNote((prev) => prev || "TTML import (word timing)");
               e.target.value = "";
             }}
           />
@@ -464,149 +443,3 @@ function SubmitLyricsModal({
   );
 }
 
-/* ------------------------------- AI sync -------------------------------- */
-
-function AutoSyncModal({
-  open,
-  onClose,
-  songId,
-  hasLyrics,
-  onDone,
-  onFindLyrics,
-}: {
-  open: boolean;
-  onClose: () => void;
-  songId: number;
-  hasLyrics: boolean;
-  onDone: () => void;
-  onFindLyrics?: () => void;
-}) {
-  const [engine, setEngine] = useState<{ reachable: boolean; url: string; gpu?: string } | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [job, setJob] = useState<SyncJob | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const pollRef = useRef<number | null>(null);
-
-  const stopPolling = () => {
-    if (pollRef.current) {
-      window.clearInterval(pollRef.current);
-      pollRef.current = null;
-    }
-  };
-
-  useEffect(() => {
-    if (!open) {
-      stopPolling();
-      setJob(null);
-      setError(null);
-      return;
-    }
-    setChecking(true);
-    setError(null);
-    setJob(null);
-    void apiSafe<{ engine: { reachable: boolean; url: string; gpu?: string } }>("/api/lyrics/sync").then((res) => {
-      setChecking(false);
-      setEngine(res?.engine ?? { reachable: false, url: "http://127.0.0.1:8000" });
-    });
-    return stopPolling;
-  }, [open]);
-
-  const start = async () => {
-    setError(null);
-    const res = await apiSafe<{ jobId: string }>("/api/lyrics/sync", { method: "POST", json: { songId } });
-    if (!res) {
-      setError("Could not start Lumina Sync. Make sure the local app is running.");
-      return;
-    }
-    stopPolling();
-    pollRef.current = window.setInterval(async () => {
-      const poll = await apiSafe<{ job: SyncJob }>(`/api/lyrics/sync/${res.jobId}`);
-      if (!poll?.job) return;
-      setJob(poll.job);
-      if (poll.job.status === "done") {
-        stopPolling();
-        onDone();
-      } else if (poll.job.status === "error") {
-        stopPolling();
-        setError(poll.job.error || "Sync failed.");
-      }
-    }, 1200);
-  };
-
-  return (
-    <Modal open={open} onClose={onClose} title="AI lyrics sync · Lumina Sync" width="520px">
-      <div className="pop space-y-4">
-        <p className="text-[11.5px] leading-relaxed text-muted">
-          Uses your local <span className="text-bone">Lumina Sync</span> app (E:\LyricsSync) to align the lyrics above to the audio word by word (Whisper +
-          wav2vec2 forced alignment). Audio and lyrics stay on this PC.
-        </p>
-
-        {checking ? (
-          <div className="flex items-center gap-2 text-[12px] text-muted">
-            <Spinner size={13} /> Looking for Lumina Sync…
-          </div>
-        ) : engine?.reachable ? (
-          <div className="flex items-center gap-2 rounded-[5px] border border-moss/30 bg-moss/10 px-3 py-2 text-[11.5px] text-moss">
-            <span className="h-2 w-2 animate-pulse rounded-full bg-moss" /> Connected to {engine.url}
-            {engine.gpu ? <span className="text-muted">· {engine.gpu}</span> : null}
-          </div>
-        ) : (
-          <div className="rounded-[5px] border border-accent/30 bg-accent/8 p-3 text-[11.5px] leading-relaxed text-accent-soft">
-            <p>
-              Lumina Sync is not running at {engine?.url ?? "http://127.0.0.1:8000"}. Start it from the Start Menu (or run{" "}
-              <code className="rounded bg-black/30 px-1">start.bat</code> in E:\LyricsSync), keep its window open, then press Check again.
-            </p>
-            {onFindLyrics ? (
-              <button
-                className="btn btn-sm mt-2"
-                onClick={() => {
-                  onClose();
-                  onFindLyrics();
-                }}
-              >
-                Find synced lyrics online instead (LRCLIB)
-              </button>
-            ) : null}
-          </div>
-        )}
-
-        {!hasLyrics ? (
-          <p className="text-[11.5px] text-muted">Add lyrics first (Find lyrics or Add lyrics). AI sync needs lyrics text to align.</p>
-        ) : null}
-
-        {job ? (
-          <div className="rounded-[6px] border border-white/10 p-3">
-            <div className="flex items-center justify-between text-[11.5px]">
-              <span className="text-bone capitalize">{job.stage.replace(/_/g, " ")}</span>
-              <span className="text-muted num">{Math.round(job.progress)}%</span>
-            </div>
-            <div className="mt-2 h-[4px] overflow-hidden rounded-full bg-white/10">
-              <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${Math.min(100, job.progress)}%` }} />
-            </div>
-            <p className="mt-2 text-[11px] text-muted">{job.message}</p>
-            {job.status === "done" ? (
-              <p className="fade mt-2 flex items-center gap-1.5 text-[11.5px] text-moss">
-                <IconCheck size={12} /> {job.message} ({job.lines} lines)
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-
-        {error ? <p className="rounded-[4px] border border-accent/30 bg-accent/8 px-3 py-2 text-[11.5px] text-accent-soft">{error}</p> : null}
-
-        <div className="flex items-center justify-end gap-2">
-          <button className="btn btn-sm" onClick={() => { setChecking(true); void apiSafe<{ engine: { reachable: boolean; url: string; gpu?: string } }>("/api/lyrics/sync").then((res) => { setChecking(false); setEngine(res?.engine ?? { reachable: false, url: "http://127.0.0.1:8000" }); }); }}>
-            Check again
-          </button>
-          <button className="btn btn-primary btn-sm" disabled={!engine?.reachable || !hasLyrics || job?.status === "running"} onClick={() => void start()}>
-            <IconSpark size={12} /> {job?.status === "running" ? "Syncing…" : "Start AI sync"}
-          </button>
-        </div>
-        <p className="text-[10px] leading-relaxed text-faint">
-          First run downloads the AI models (about 2 GB) into Lumina Sync. A song takes roughly 10–40 seconds on a GPU and a few minutes on CPU. Results from
-          staff publish immediately; other users' results go to admins for approval.
-        </p>
-      </div>
-    </Modal>
-  );
-}

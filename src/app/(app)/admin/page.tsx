@@ -1097,11 +1097,26 @@ function Lyrics() {
             <input value={songId} onChange={(e) => setSongId(e.target.value)} placeholder="Song id" className="!max-w-[120px]" />
             <input value={source} onChange={(e) => setSource(e.target.value)} placeholder="Source" />
           </div>
+          <label className="btn btn-sm mt-2 cursor-pointer">
+            <IconUpload size={12} /> Load .ttml / .lrc / .txt file
+            <input
+              type="file"
+              accept=".ttml,.xml,.lrc,.txt,text/plain,application/ttml+xml"
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                setText((await file.text()).slice(0, 400000));
+                if (/\.(ttml|xml)$/i.test(file.name)) setSource("TTML import");
+                e.target.value = "";
+              }}
+            />
+          </label>
           <textarea
             rows={10}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder={"[00:12.40] First line\n[00:16.00] Second line"}
+            placeholder={"TTML, or LRC: [00:12.40] First line\n[00:16.00] Second line"}
             className="mt-2 font-mono !text-[11px]"
           />
           <button
@@ -1121,7 +1136,7 @@ function Lyrics() {
             Save lyrics
           </button>
           <p className="mt-2 text-[10px] leading-relaxed text-faint">
-            Use [mm:ss.xx] prefixes for synced lyrics. Only add lyrics you are allowed to distribute. Songs without lyrics show a clean empty state.
+            TTML (word-by-word, Apple Music style) and LRC with [mm:ss.xx] prefixes both sync to the player. Only add lyrics you are allowed to distribute. Songs without lyrics show a clean empty state.
           </p>
         </div>
 

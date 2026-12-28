@@ -21,7 +21,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ son
     if (!Number.isFinite(songId)) return fail(400, "Invalid song id.");
     const user = await getSessionUser();
     const data = await body(request);
-    const text = str(data.text, 40000);
+    // TTML files with word timing are much larger than LRC files.
+    const text = str(data.text, 400000);
     if (text.length < 5) return fail(400, "The lyrics are empty.");
     const source = str(data.source, 60) || "Community";
     const parsed = parseLyricsText(text);

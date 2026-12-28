@@ -25,12 +25,15 @@ jobs:
             release/*.blockmap
 
   build-ios:
-    runs-on: macos-latest
+    # Intel runner: the arm64 macOS pool is often full and the job never starts.
+    runs-on: macos-15-intel
+    continue-on-error: true
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 22
       - run: npm ci
       - name: Sync Capacitor
         env:
@@ -43,6 +46,7 @@ jobs:
             -scheme App \
             -configuration Release \
             -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
             -archivePath "$PWD/build/App.xcarchive" \
             archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
           mkdir -p Payload
@@ -55,6 +59,7 @@ jobs:
 
   release:
     needs: [build-windows, build-ios]
+    if: always() && needs.build-windows.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -65,6 +70,7 @@ jobs:
           name: cartifm-windows
           path: windows
       - uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: cartifm-ios
           path: ios
@@ -74,7 +80,14 @@ jobs:
         run: |
           set -e
           TAG="build-${{ github.run_number }}"
-          gh release create "$TAG" windows/*.exe ios/*.ipa \
+          FILES=$(ls windows/*.exe 2>/dev/null || true)
+          if [ -f ios/cartifm.ipa ]; then FILES="$FILES ios/cartifm.ipa"; fi
+          if [ -f ios/cartifm.ipa ]; then
+            NOTES="Windows .exe (installer + portable) and unsigned iOS .ipa built by GitHub Actions (run ${{ github.run_number }})."
+          else
+            NOTES="Windows .exe (installer + portable) built by GitHub Actions (run ${{ github.run_number }}). The iOS build did not finish in this run."
+          fi
+          gh release create "$TAG" $FILES \
             --repo praalzzzz/cartifm \
             --title "CARTIFM build ${{ github.run_number }}" \
-            --notes "Windows .exe (installer + portable) and unsigned iOS .ipa built by GitHub Actions (run ${{ github.run_number }})."
+            --notes "$NOTES"

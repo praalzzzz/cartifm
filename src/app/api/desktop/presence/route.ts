@@ -14,6 +14,9 @@ export interface PresenceState {
   state: string;
   playing: boolean;
   startedAt: number | null;
+  endsAt: number | null;
+  cover: string;
+  siteUrl: string;
   updatedAt: number;
   discord: {
     connected: boolean;
@@ -36,6 +39,9 @@ function current(): PresenceState {
       state: "",
       playing: false,
       startedAt: null,
+      endsAt: null,
+      cover: "",
+      siteUrl: "",
       updatedAt: 0,
       discord: { connected: false, error: null, updatedAt: 0 },
     };
@@ -59,6 +65,9 @@ export async function POST(request: Request) {
     state.state = str(data.state, 128);
     state.playing = Boolean(data.playing);
     state.startedAt = Number.isFinite(Number(data.startedAt)) ? Number(data.startedAt) : null;
+    state.endsAt = Number.isFinite(Number(data.endsAt)) ? Number(data.endsAt) : null;
+    state.cover = str(data.cover, 500);
+    state.siteUrl = str(data.siteUrl, 200);
     state.updatedAt = Date.now();
     return ok({ ok: true });
   });

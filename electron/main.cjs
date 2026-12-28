@@ -179,14 +179,30 @@ class DiscordRpc {
 
   setActivity(presence) {
     if (!this.ready) return;
-    const signature = JSON.stringify([presence.details, presence.state, presence.playing, presence.startedAt]);
+    const signature = JSON.stringify([
+      presence.details,
+      presence.state,
+      presence.playing,
+      presence.startedAt,
+      presence.endsAt,
+      presence.cover,
+      presence.siteUrl,
+    ]);
     if (signature === this.lastActivity) return;
     this.lastActivity = signature;
+    // Discord IPC timestamps use Unix seconds. start + end shows the remaining time.
+    const started = presence.startedAt ? Math.floor(Number(presence.startedAt) / 1000) : 0;
+    const ends = presence.endsAt ? Math.floor(Number(presence.endsAt) / 1000) : 0;
+    const timestamps = started ? (ends > started ? { start: started, end: ends } : { start: started }) : undefined;
+    const cover = typeof presence.cover === "string" && /^https?:\/\//i.test(presence.cover) ? presence.cover.slice(0, 300) : "";
+    const siteUrl = typeof presence.siteUrl === "string" && /^https?:\/\//i.test(presence.siteUrl) ? presence.siteUrl.slice(0, 200) : "";
     const activity = presence.playing
       ? {
           details: presence.details || "Listening on CARTIFM",
           state: presence.state || undefined,
-          timestamps: presence.startedAt ? { start: Math.round(presence.startedAt) } : undefined,
+          timestamps,
+          assets: cover ? { large_image: cover, large_text: presence.state || presence.details || "CARTIFM" } : undefined,
+          buttons: siteUrl ? [{ label: "Listen on CARTIFM", url: siteUrl }] : undefined,
           instance: false,
           type: 2,
         }
@@ -290,6 +306,13 @@ async function start() {
     title: "CARTIFM",
     icon: appIcon(),
     autoHideMenuBar: true,
+    // No title bar: the app draws its own header and keeps the window buttons as an overlay.
+    ...(process.platform === "darwin"
+      ? { titleBarStyle: "hiddenInset" }
+      : {
+          titleBarStyle: "hidden",
+          titleBarOverlay: { color: "#08080a", symbolColor: "#ecebe6", height: 36 },
+        }),
     webPreferences: { contextIsolation: true, nodeIntegration: false },
   });
 

@@ -26,6 +26,7 @@ import {
   IconMenu,
   IconPlus,
   IconDownload,
+  IconLink,
 } from "@/components/ui/icons";
 import { RoleBadge } from "@/components/ui/primitives";
 
@@ -38,6 +39,7 @@ const NAV = [
   { href: "/liked", label: "Liked Songs", icon: IconHeart },
   { href: "/dj", label: "AI DJ", icon: IconSpark },
   { href: "/jam", label: "Jam", icon: IconUsers },
+  { href: "https://cartivault.vercel.app", label: "CartiVault", icon: IconLink, external: true },
   { href: "/studio", label: "Mix Studio", icon: IconWave },
   { href: "/announcements", label: "Announcements", icon: IconBell },
   { href: "/download", label: "Download", icon: IconDownload },
@@ -62,6 +64,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setCollapsed(localStorage.getItem("cv:sidebar") === "collapsed");
+    // The desktop app hides the OS title bar and uses this header as the drag area.
+    if (/Electron/i.test(navigator.userAgent)) document.documentElement.dataset.electron = "1";
   }, []);
 
   useEffect(() => {
@@ -99,22 +103,27 @@ export function AppShell({ children }: { children: ReactNode }) {
         <nav className="mt-1 flex-1 space-y-0.5 overflow-y-auto px-2 pb-4 hide-scrollbar">
           {NAV.map((item) => {
             const Icon = item.icon;
-            const active = isActive(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`group relative flex h-9 items-center gap-3 rounded-[4px] px-2.5 text-[12.5px] transition-all duration-150 ${
-                  active
-                    ? "bg-white/[0.07] font-medium text-bone"
-                    : "text-muted hover:translate-x-0.5 hover:bg-white/[0.04] hover:text-bone"
-                }`}
-                title={item.label}
-                aria-current={active ? "page" : undefined}
-              >
-                {active ? <span className="absolute inset-y-2 left-0 w-[2px] rounded-full bg-accent" /> : null}
-                <Icon size={16} className={active ? "text-accent" : ""} />
+            const active = !item.external && isActive(item.href);
+            const className = `nav-item group relative flex h-9 items-center gap-3 rounded-[6px] px-2.5 text-[12.5px] transition-all duration-200 ${
+              active
+                ? "bg-white/[0.07] font-medium text-bone"
+                : "text-muted hover:translate-x-0.5 hover:bg-white/[0.04] hover:text-bone"
+            }`;
+            const inner = (
+              <>
+                {active ? <span className="nav-indicator absolute inset-y-2 left-0 w-[2px] rounded-full bg-accent" /> : null}
+                <Icon size={16} className={active ? "text-accent" : "transition-transform duration-200 group-hover:scale-110"} />
                 {!collapsed ? <span className="truncate">{item.label}</span> : null}
+                {!collapsed && item.external ? <span className="ml-auto text-[10px] text-faint">↗</span> : null}
+              </>
+            );
+            return item.external ? (
+              <a key={item.href} href={item.href} target="_blank" rel="noopener noreferrer" className={className} title={`${item.label} (opens in a new tab)`}>
+                {inner}
+              </a>
+            ) : (
+              <Link key={item.href} href={item.href} className={className} title={item.label} aria-current={active ? "page" : undefined}>
+                {inner}
               </Link>
             );
           })}
@@ -158,10 +167,17 @@ export function AppShell({ children }: { children: ReactNode }) {
               {[...NAV.slice(4), ...(hasAdmin(me?.role) ? [{ href: "/admin", label: "Admin", icon: IconShield }] : [])].map((item) => {
                 const Icon = item.icon;
                 return (
-                  <Link key={item.href} href={item.href} className="flex h-10 items-center gap-3 rounded px-2 text-[13px] text-muted hover:bg-white/5 hover:text-bone">
-                    <Icon size={16} />
-                    {item.label}
-                  </Link>
+                  item.external ? (
+                    <a key={item.href} href={item.href} target="_blank" rel="noopener noreferrer" className="flex h-10 items-center gap-3 rounded px-2 text-[13px] text-muted hover:bg-white/5 hover:text-bone">
+                      <Icon size={16} />
+                      {item.label} <span className="text-[10px] text-faint">↗</span>
+                    </a>
+                  ) : (
+                    <Link key={item.href} href={item.href} className="flex h-10 items-center gap-3 rounded px-2 text-[13px] text-muted hover:bg-white/5 hover:text-bone">
+                      <Icon size={16} />
+                      {item.label}
+                    </Link>
+                  )
                 );
               })}
             </div>
@@ -175,7 +191,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* main column */}
       <div className="transition-[padding] duration-200" style={{ paddingLeft: collapsed ? undefined : undefined }}>
         <div className="md:pl-[var(--sidebar)]" data-collapsed={collapsed}>
-          <header className="sticky top-0 z-30 flex h-[54px] items-center gap-2 border-b border-white/8 bg-ink/85 px-3 backdrop-blur-xl md:h-[60px] md:px-6">
+          <header className="app-header sticky top-0 z-30 flex h-[54px] items-center gap-2 border-b border-white/8 bg-ink/85 px-3 backdrop-blur-xl md:h-[60px] md:px-6">
             <div className="flex items-center gap-1">
               <button className="btn btn-ghost btn-icon btn-sm" onClick={() => router.back()} aria-label="Go back">
                 <IconChevronLeft size={16} />
@@ -190,6 +206,15 @@ export function AppShell({ children }: { children: ReactNode }) {
               <kbd className="ml-auto hidden rounded border border-white/10 px-1.5 py-0.5 text-[9px] text-faint md:block">/</kbd>
             </Link>
             <div className="ml-auto flex items-center gap-2">
+              <a
+                href="https://cartivault.vercel.app"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-sm max-md:!hidden"
+                title="Open CartiVault"
+              >
+                <IconLink size={13} /> CartiVault ↗
+              </a>
               {me ? <AccountChip /> : <AuthButtons />}
               <button className="btn btn-ghost btn-icon btn-sm md:hidden" onClick={() => setMobileMenu(true)} aria-label="Open menu">
                 <IconMenu size={18} />

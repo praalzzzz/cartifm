@@ -31,7 +31,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const fetched = await fetchTrackAudio(playable);
     if (!fetched) return fail(502, "The source did not return the file. Try again later.");
 
-    const cover = readCover(playable.cover);
+    const cover = await readCover(playable.cover, new URL(request.url).origin);
     const tagged = addId3Tag(fetched.data, {
       title: playable.title,
       artist: playable.artist || "Playboi Carti",

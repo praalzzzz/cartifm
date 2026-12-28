@@ -12,3 +12,5 @@ ios/App/CapApp-SPM/symlinks/
 .vercel
 
 .agents/
+
+.env*

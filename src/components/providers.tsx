@@ -13,6 +13,7 @@ import {
 import { AudioEngine, DEFAULT_SETTINGS, type AudioSettings } from "@/components/player/engine";
 import type { PlayableTrack, Track } from "@/lib/types";
 import { apiSafe } from "@/lib/client/api";
+import { installSfx } from "@/components/ui/sfx";
 
 /* ----------------------------- toast ------------------------------------ */
 
@@ -242,6 +243,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
   }, [settings]);
 
+  useEffect(() => installSfx(), []);
+
   useEffect(() => {
     void apiSafe<{ presets: Preset[] }>("/api/presets").then((data) => {
       if (data?.presets) setPresets(data.presets);
@@ -275,6 +278,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const handleError = useCallback(
     async (message: string) => {
       setError(message);
+      // The song is fine, the browser only wants a tap. Do not skip it.
+      if (/tap play/i.test(message)) return;
       toast(message, "error");
       const list = queueRef.current;
       if (list.length > indexRef.current + 1) {
@@ -321,21 +326,29 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (engineRef.current) setAnalyser(engineRef.current.getAnalyser());
   }, [settings]);
 
-  /* Mobile browsers suspend audio when the app goes to the background.
-     Resume it when the app is visible again or when the user taps the screen. */
+  /* Mobile browsers suspend audio when the app goes to the background, and
+     they block a play() that came after a network wait. Resume the context and
+     retry a blocked play on the next tap, key press or when the tab returns. */
   useEffect(() => {
     const resume = () => {
       if (document.visibilityState === "visible" || document.visibilityState === undefined) {
         void engineRef.current?.resumeContext();
       }
     };
+    const retry = () => {
+      void engineRef.current?.retryIfBlocked().then((started) => {
+        if (started) setError(null);
+      });
+    };
     document.addEventListener("visibilitychange", resume);
     window.addEventListener("focus", resume);
-    window.addEventListener("pointerdown", resume);
+    window.addEventListener("pointerdown", retry);
+    window.addEventListener("keydown", retry);
     return () => {
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("focus", resume);
-      window.removeEventListener("pointerdown", resume);
+      window.removeEventListener("pointerdown", retry);
+      window.removeEventListener("keydown", retry);
     };
   }, []);
 
@@ -546,6 +559,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         return;
       } else {
         await engine.play();
+        if (!engineRef.current?.isBlocked()) setError(null);
         if (!sessionRef.current) sessionRef.current = { trackId: current.id, started: Date.now(), ms: 0, sent: false };
       }
     }
@@ -707,13 +721,18 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       try {
         const clientId = localStorage.getItem("cv:discord-client-id") || "1586857258476765287";
         const pos = engineRef.current?.getPosition() ?? 0;
+        const dur = engineRef.current?.getDuration() || current?.durationSec || 0;
+        const startedAt = current ? Date.now() - Math.round(pos * 1000) : null;
         postPresence({
           clientId,
           enabled: Boolean(me?.privacy?.discordRpc),
           details: !current ? "" : me?.privacy?.hideSongTitle ? "Listening on CARTIFM" : `${current.title}${current.versionLabel ? ` · ${current.versionLabel}` : ""}`,
           state: !current ? "" : me?.privacy?.hideEra ? current.artist || "Playboi Carti" : `${current.artist || "Playboi Carti"} · ${current.eraName}`,
           playing: Boolean(current && playing),
-          startedAt: current ? Date.now() - Math.round(pos * 1000) : null,
+          startedAt,
+          endsAt: startedAt && dur > 0 ? startedAt + Math.round(dur * 1000) : null,
+          cover: current?.cover ? `${window.location.origin}${current.cover}` : "",
+          siteUrl: window.location.origin,
         });
       } catch {
         /* storage unavailable */

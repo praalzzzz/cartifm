@@ -1,13 +1,23 @@
 import { DatabaseSync } from "node:sqlite";
+import { gunzipSync, gzipSync } from "node:zlib";
 import fs from "node:fs";
 import path from "node:path";
+import { get as blobGet, put as blobPut } from "@vercel/blob";
 
 /**
  * SQLite access layer. One connection per process, WAL journal, foreign keys on.
  * Migrations are additive and idempotent; they run on first access.
+ *
+ * Vercel gives every function instance a private /tmp folder, so a plain SQLite
+ * file forgets writes when the next request lands on another instance. To keep
+ * accounts, profiles, lyrics, deletes and Jam rooms, each request loads the
+ * latest snapshot from Vercel Blob and writes it back after a change.
  */
 
 export type Row = Record<string, unknown>;
+
+const SNAPSHOT_PATH = "cartifm/cartifm.db.gz";
+const TMP_DB = path.join("/tmp", "cartifm.db");
 
 const DB_PATH = process.env.DATABASE_PATH
   ? path.isAbsolute(process.env.DATABASE_PATH)
@@ -20,6 +30,39 @@ declare global {
   var __cartiDb: DatabaseSync | undefined;
   // eslint-disable-next-line no-var
   var __cartiMigrated: boolean | undefined;
+  // eslint-disable-next-line no-var
+  var __cartiDirty: boolean | undefined;
+  // eslint-disable-next-line no-var
+  var __cartiRemoteEtag: string | undefined;
+  // eslint-disable-next-line no-var
+  var __cartiLastPull: number | undefined;
+  // eslint-disable-next-line no-var
+  var __cartiQueue: Promise<unknown> | undefined;
+}
+
+function remoteDbEnabled(): boolean {
+  return Boolean(process.env.VERCEL && process.env.BLOB_READ_WRITE_TOKEN);
+}
+
+/** Runs tasks one at a time, so a pull never closes a database in use. */
+export function withDbLock<T>(task: () => Promise<T>): Promise<T> {
+  const previous = globalThis.__cartiQueue ?? Promise.resolve();
+  const run = previous.then(task, task);
+  globalThis.__cartiQueue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+function closeDb() {
+  try {
+    globalThis.__cartiDb?.close();
+  } catch {
+    /* already closed */
+  }
+  globalThis.__cartiDb = undefined;
+  globalThis.__cartiMigrated = false;
 }
 
 function migrate(db: DatabaseSync) {
@@ -402,7 +445,7 @@ function migrate(db: DatabaseSync) {
  * database into /tmp once per instance so every route can open it read-write.
  */
 function vercelDbPath(): string {
-  const target = path.join("/tmp", "cartifm.db");
+  const target = TMP_DB;
   try {
     if (fs.existsSync(target)) return target;
   } catch {
@@ -423,6 +466,86 @@ function vercelDbPath(): string {
   if (!source) throw new Error("Bundled database was not found in the deployment.");
   fs.copyFileSync(source, target);
   return target;
+}
+
+/** Saves the current database file to Vercel Blob. */
+async function pushSnapshot(): Promise<void> {
+  if (!remoteDbEnabled() || !globalThis.__cartiDirty) return;
+  const db = globalThis.__cartiDb;
+  if (!db) return;
+  globalThis.__cartiDirty = false;
+  try {
+    try {
+      db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+    } catch {
+      /* busy */
+    }
+    if (!fs.existsSync(TMP_DB)) return;
+    const gz = gzipSync(fs.readFileSync(TMP_DB), { level: 6 });
+    const options = {
+      access: "private" as const,
+      contentType: "application/gzip",
+      addRandomSuffix: false,
+      allowOverwrite: true,
+    };
+    try {
+      const result = await blobPut(SNAPSHOT_PATH, gz, {
+        ...options,
+        ...(globalThis.__cartiRemoteEtag ? { ifMatch: globalThis.__cartiRemoteEtag } : {}),
+      });
+      globalThis.__cartiRemoteEtag = result.etag;
+    } catch {
+      // Another instance saved in the same moment. Keep the newest local copy.
+      const result = await blobPut(SNAPSHOT_PATH, gz, options);
+      globalThis.__cartiRemoteEtag = result.etag;
+    }
+  } catch (error) {
+    globalThis.__cartiDirty = true;
+    console.error("[db] snapshot upload failed", error);
+  }
+}
+
+/** Loads the newest snapshot from Vercel Blob before a request reads the data. */
+async function pullSnapshot(): Promise<void> {
+  if (!remoteDbEnabled()) return;
+  if (globalThis.__cartiDirty) await pushSnapshot();
+  try {
+    const result = await blobGet(SNAPSHOT_PATH, {
+      access: "private",
+      useCache: false,
+      ...(globalThis.__cartiRemoteEtag ? { ifNoneMatch: globalThis.__cartiRemoteEtag } : {}),
+    });
+    if (!result || result.statusCode === 304 || !result.stream) return;
+    const gz = Buffer.from(await new Response(result.stream).arrayBuffer());
+    const raw = gunzipSync(gz);
+    closeDb();
+    for (const suffix of ["", "-wal", "-shm"]) {
+      try {
+        fs.rmSync(`${TMP_DB}${suffix}`, { force: true });
+      } catch {
+        /* ignore */
+      }
+    }
+    fs.writeFileSync(TMP_DB, raw);
+    globalThis.__cartiRemoteEtag = result.blob.etag;
+  } catch (error) {
+    console.error("[db] snapshot download failed", error);
+  }
+}
+
+/** Call before a request reads the database. */
+export function syncDbIn(): Promise<void> {
+  if (!remoteDbEnabled()) return Promise.resolve();
+  const now = Date.now();
+  if (now - (globalThis.__cartiLastPull ?? 0) < 700) return Promise.resolve();
+  globalThis.__cartiLastPull = now;
+  return withDbLock(pullSnapshot);
+}
+
+/** Call after a request that may have changed the database. */
+export function syncDbOut(): Promise<void> {
+  if (!remoteDbEnabled() || !globalThis.__cartiDirty) return Promise.resolve();
+  return withDbLock(pushSnapshot);
 }
 
 export function getDb(): DatabaseSync {
@@ -454,9 +577,11 @@ export function get<T = Row>(sql: string, params: unknown[] = []): T | undefined
 }
 
 export function run(sql: string, params: unknown[] = []) {
-  return getDb()
+  const result = getDb()
     .prepare(sql)
     .run(...(params as never[]));
+  globalThis.__cartiDirty = true;
+  return result;
 }
 
 export function tx<T>(fn: () => T): T {

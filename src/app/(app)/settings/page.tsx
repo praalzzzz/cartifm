@@ -8,6 +8,7 @@ import { apiSafe } from "@/lib/client/api";
 import { useFetch } from "@/lib/client/hooks";
 import { Tabs } from "@/components/ui/primitives";
 import { IconLink } from "@/components/ui/icons";
+import { setSfxEnabled, sfxEnabled } from "@/components/ui/sfx";
 
 interface LastfmStatus {
   configured: boolean;
@@ -41,9 +42,11 @@ export default function SettingsPage() {
   const [deletePassword, setDeletePassword] = useState("");
   const [localFiles, setLocalFiles] = useState<{ name: string; size: number; url: string }[]>([]);
   const [discordClientId, setDiscordClientId] = useState("1586857258476765287");
+  const [sfx, setSfx] = useState(true);
   const [discordStatus, setDiscordStatus] = useState<{ connected: boolean; error: string | null; enabled: boolean } | null>(null);
 
   useEffect(() => {
+    setSfx(sfxEnabled());
     setDiscordClientId(localStorage.getItem("cv:discord-client-id") || "1586857258476765287");
     const load = () => {
       void apiSafe<{ enabled: boolean; discord: { connected: boolean; error: string | null } }>("/api/desktop/presence").then((res) => {
@@ -421,6 +424,17 @@ export default function SettingsPage() {
                   />
                 ))}
               </div>
+            </div>
+            <div>
+              <p className="eyebrow mb-2">Interface sounds</p>
+              <Toggle
+                checked={sfx}
+                onChange={(v) => {
+                  setSfx(v);
+                  setSfxEnabled(v);
+                }}
+                label="Soft sounds on clicks, play and pause"
+              />
             </div>
             <p className="text-[10.5px] text-faint">
               Reduced motion is respected through prefers-reduced-motion. Keyboard: space toggles playback, arrows seek, shift+arrows skip, M mutes, Q

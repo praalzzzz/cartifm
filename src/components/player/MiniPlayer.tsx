@@ -24,7 +24,7 @@ export function MiniPlayer() {
   const progress = duration ? Math.min(100, (position / duration) * 100) : 0;
 
   return (
-    <div className="fixed inset-x-0 bottom-[calc(58px+env(safe-area-inset-bottom))] z-50 md:bottom-0 md:left-[var(--sidebar)]">
+    <div className="mini-rise fixed inset-x-0 bottom-[calc(58px+env(safe-area-inset-bottom))] z-50 md:bottom-0 md:left-[var(--sidebar)]">
       <div className="border-t border-white/10 bg-coal/95 backdrop-blur-xl">
         <div className="group relative h-[3px] w-full cursor-pointer bg-white/10" onClick={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();

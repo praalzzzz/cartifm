@@ -64,7 +64,7 @@ export function FullPlayer() {
 
   return createPortal(
     <div
-      className="fade fixed inset-0 z-[75] flex h-[100dvh] w-full flex-col overflow-hidden bg-ink"
+      className="player-in fixed inset-0 z-[75] flex h-[100dvh] w-full flex-col overflow-hidden bg-ink"
       style={{ ["--ambient" as string]: hexToRgb(accent) }}
     >
       <div className="player-ambient" />
@@ -175,7 +175,7 @@ export function FullPlayer() {
                     <IconPrev size={20} />
                   </button>
                   <button
-                    className="play-fab h-[58px] w-[58px]"
+                    className={`play-fab h-[58px] w-[58px] ${player.playing ? "playing" : ""}`}
                     onClick={() => void player.toggle()}
                     aria-label={player.playing ? "Pause" : "Play"}
                   >
