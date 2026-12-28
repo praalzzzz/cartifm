@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
       - run: npm ci
       - name: Sync Capacitor
         env:
@@ -80,14 +80,17 @@ jobs:
         run: |
           set -e
           TAG="build-${{ github.run_number }}"
-          FILES=$(ls windows/*.exe 2>/dev/null || true)
-          if [ -f ios/cartifm.ipa ]; then FILES="$FILES ios/cartifm.ipa"; fi
+          # File names contain spaces, so keep them in an array instead of a string.
+          FILES=()
+          while IFS= read -r -d '' f; do FILES+=("$f"); done < <(find windows -maxdepth 1 -type f -name '*.exe' -print0)
+          if [ -f ios/cartifm.ipa ]; then FILES+=("ios/cartifm.ipa"); fi
+          if [ ${#FILES[@]} -eq 0 ]; then echo "No build files to release."; exit 1; fi
           if [ -f ios/cartifm.ipa ]; then
             NOTES="Windows .exe (installer + portable) and unsigned iOS .ipa built by GitHub Actions (run ${{ github.run_number }})."
           else
             NOTES="Windows .exe (installer + portable) built by GitHub Actions (run ${{ github.run_number }}). The iOS build did not finish in this run."
           fi
-          gh release create "$TAG" $FILES \
+          gh release create "$TAG" "${FILES[@]}" \
             --repo praalzzzz/cartifm \
             --title "CARTIFM build ${{ github.run_number }}" \
             --notes "$NOTES"
