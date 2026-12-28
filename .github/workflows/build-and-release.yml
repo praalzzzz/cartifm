@@ -25,8 +25,8 @@ jobs:
             release/*.blockmap
 
   build-ios:
-    # Intel runner: the arm64 macOS pool is often full and the job never starts.
-    runs-on: macos-15-intel
+    # macos-latest is the only macOS label that gets a runner on this repo.
+    runs-on: macos-latest
     continue-on-error: true
     timeout-minutes: 45
     steps:

@@ -107,7 +107,7 @@ export default function HomePage() {
               Listening statistics
             </Link>
             <a
-              href="https://cartivault.vercel.app"
+              href="https://cartivault.site"
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] px-3 py-1 text-[11px] font-medium text-bone transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/50 hover:bg-accent/10"

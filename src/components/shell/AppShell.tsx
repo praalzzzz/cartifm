@@ -39,7 +39,7 @@ const NAV = [
   { href: "/liked", label: "Liked Songs", icon: IconHeart },
   { href: "/dj", label: "AI DJ", icon: IconSpark },
   { href: "/jam", label: "Jam", icon: IconUsers },
-  { href: "https://cartivault.vercel.app", label: "CartiVault", icon: IconLink, external: true },
+  { href: "https://cartivault.site", label: "CartiVault", icon: IconLink, external: true },
   { href: "/studio", label: "Mix Studio", icon: IconWave },
   { href: "/announcements", label: "Announcements", icon: IconBell },
   { href: "/download", label: "Download", icon: IconDownload },
@@ -207,7 +207,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </Link>
             <div className="ml-auto flex items-center gap-2">
               <a
-                href="https://cartivault.vercel.app"
+                href="https://cartivault.site"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn btn-sm max-md:!hidden"
