@@ -1,0 +1,83 @@
+name: Build iOS
+
+# GitHub often has no macOS runner free. A job then waits 15 minutes and is
+# cancelled before any step runs. This workflow runs on a schedule, so a lost
+# queue slot is retried by the next run until the .ipa is attached to the
+# latest release.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "*/20 * * * *"
+
+concurrency:
+  group: build-ios
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      need: ${{ steps.check.outputs.need }}
+      label: ${{ steps.check.outputs.label }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |-
+          set -e
+          NEED=true
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            TAG=$(gh release list --repo praalzzzz/cartifm --limit 1 --json tagName --jq '.[0].tagName')
+            if [ -n "$TAG" ] && gh release view "$TAG" --repo praalzzzz/cartifm --json assets --jq '.assets[].name' | grep -qx 'cartifm.ipa'; then
+              echo "Latest release $TAG already has cartifm.ipa."
+              NEED=false
+            fi
+          fi
+          echo "need=$NEED" >> "$GITHUB_OUTPUT"
+          # Rotate the macOS label so one busy pool does not block every try.
+          LABELS=(macos-latest macos-15 xcode-27)
+          echo "label=${LABELS[$(( $(date +%s) / 60 % 3 ))]}" >> "$GITHUB_OUTPUT"
+
+  build-ios:
+    needs: check
+    if: needs.check.outputs.need == 'true'
+    runs-on: ${{ needs.check.outputs.label }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Sync Capacitor
+        env:
+          CAPACITOR_SERVER_URL: ${{ secrets.CAPACITOR_SERVER_URL }}
+        run: npx cap sync ios
+      - name: Build unsigned .ipa
+        run: |-
+          set -e
+          xcodebuild -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$PWD/build/App.xcarchive" \
+            archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+          mkdir -p Payload
+          cp -R build/App.xcarchive/Products/Applications/App.app Payload/
+          zip -r cartifm.ipa Payload
+      - name: Attach .ipa to the latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |-
+          set -e
+          TAG=$(gh release list --repo praalzzzz/cartifm --limit 1 --json tagName --jq '.[0].tagName')
+          if [ -z "$TAG" ]; then echo "No release found."; exit 1; fi
+          gh release upload "$TAG" cartifm.ipa --repo praalzzzz/cartifm --clobber
+          echo "Uploaded cartifm.ipa to $TAG"

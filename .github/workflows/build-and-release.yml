@@ -24,40 +24,8 @@ jobs:
             release/*.exe
             release/*.blockmap
 
-  build-ios:
-    # macos-latest is the only macOS label that gets a runner on this repo.
-    runs-on: macos-latest
-    continue-on-error: true
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - run: npm ci
-      - name: Sync Capacitor
-        env:
-          CAPACITOR_SERVER_URL: ${{ secrets.CAPACITOR_SERVER_URL }}
-        run: npx cap sync ios
-      - name: Build unsigned .ipa
-        run: |
-          set -e
-          xcodebuild -project ios/App/App.xcodeproj \
-            -scheme App \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -archivePath "$PWD/build/App.xcarchive" \
-            archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
-          mkdir -p Payload
-          cp -R build/App.xcarchive/Products/Applications/App.app Payload/
-          zip -r cartifm.ipa Payload
-      - uses: actions/upload-artifact@v4
-        with:
-          name: cartifm-ios
-          path: cartifm.ipa
-
-  # The Windows release does not wait for the macOS runner, which can queue for a long time.
+  # The iOS .ipa is built by build-ios.yml, which retries on a schedule when
+  # GitHub has no macOS runner free.
   release:
     needs: [build-windows]
     if: needs.build-windows.result == 'success'
@@ -72,38 +40,18 @@ jobs:
       - name: Create release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
+        run: |-
           set -e
           TAG="build-${{ github.run_number }}"
           # File names contain spaces, so keep them in an array instead of a string.
           FILES=()
           while IFS= read -r -d '' f; do FILES+=("$f"); done < <(find windows -maxdepth 1 -type f -name '*.exe' -print0)
           if [ ${#FILES[@]} -eq 0 ]; then echo "No build files to release."; exit 1; fi
-          gh release create "$TAG" "${FILES[@]}" \
-            --repo praalzzzz/cartifm \
-            --title "CARTIFM build ${{ github.run_number }}" \
-            --notes "Windows .exe (installer + portable) built by GitHub Actions (run ${{ github.run_number }}). The unsigned iOS .ipa is added to this release when the iOS job finishes."
-
-  release-ios:
-    needs: [release, build-ios]
-    if: always() && needs.release.result == 'success'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: cartifm-ios
-          path: ios
-      - name: Add .ipa to the release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -e
-          TAG="build-${{ github.run_number }}"
-          if [ -f ios/cartifm.ipa ]; then
-            gh release upload "$TAG" ios/cartifm.ipa --repo praalzzzz/cartifm --clobber
+          if gh release view "$TAG" --repo praalzzzz/cartifm >/dev/null 2>&1; then
+            gh release upload "$TAG" "${FILES[@]}" --repo praalzzzz/cartifm --clobber
           else
-            echo "No .ipa in this run; the release keeps the Windows build."
+            gh release create "$TAG" "${FILES[@]}" \
+              --repo praalzzzz/cartifm \
+              --title "CARTIFM build ${{ github.run_number }}" \
+              --notes "Windows .exe (installer + portable) built by GitHub Actions (run ${{ github.run_number }}). The unsigned iOS .ipa is added to this release by the Build iOS workflow."
           fi
